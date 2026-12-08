@@ -172,7 +172,7 @@ button{font:inherit;color:inherit;cursor:pointer}
         <li>Tap a built tower to upgrade it, sell it or change who it targets.</li>
         <li>Towers built between waves are fully refundable until the next wave starts.</li>
         <li><b>Archer</b> fast · <b>Machine Gun</b> rapid fire · <b>Cannon</b> splash · <b>Laser</b> pierces a line · <b>Frost</b> slows · <b>Acid</b> damage over time · <b>Tesla</b> chains · <b>Sniper</b> ignores armor · <b>Airfield</b> a circling plane · <b>Minigun</b> huge bursts, then cools down.</li>
-        <li>Ponds, boulders, ice and lava can't be built on. Volcano maps have two entrances.</li>
+        <li>Ponds, boulders, ice and lava can't be built on. Volcano maps have two entrances: every enemy comes down both roads, each worth half the points.</li>
         <li>5 seconds into a wave you can call the next one early for bonus points, handy when you're short on points.</li>
         <li>Every 5th wave brings a boss. Win Easy to unlock Medium and Endless, win Medium to unlock Hard.</li>
         <li>Wins earn 👑 crowns (double on a first clear). Losses still pay 1 👑 per 5 waves cleared.</li>
@@ -294,15 +294,13 @@ const TOWERS = {
   frost:    { name:'Frost',       cost:70,  range:2.1, rate:0.9,  dmg:5,   splash:0.7, slow:0.4, slowDur:1.6, color:'#7fc8f0', desc:'Slows enemies in an area' },
   acid:     { name:'Acid',        cost:110, range:1.9, rate:6,    dmg:8,   color:'#9be15d', desc:'Acid damage over time, melts armor' },
   tesla:    { name:'Tesla',       cost:120, range:2.3, rate:0.75, dmg:18,  chain:3, color:'#b98be0', desc:'Lightning chains between foes' },
-  sniper:   { name:'Sniper',      cost:140, range:4.6, rate:0.35, dmg:70,  pierce:true, color:'#d9d2b8', desc:'Huge range, ignores armor' },
-  airfield: { name:'Airfield',    cost:160, range:1.6, rate:2.5,  dmg:9,   orbit:1.3, color:'#8fb3d9', desc:'A plane circles and strafes foes' },
+  sniper:   { name:'Sniper',      cost:140, range:4.6, rate:0.35, dmg:49,  pierce:true, color:'#d9d2b8', desc:'Huge range, ignores armor' },
+  airfield: { name:'Airfield',    cost:160, range:2.9, rate:1.5,  dmg:20,  orbit:1.3, color:'#8fb3d9', desc:'Planes with 20mm cannons strafe anything in range' },
   minigun:  { name:'Minigun',     cost:240, range:2.6, rate:15,   dmg:8,   grow:1.3, burst:2.5, cooldown:5, color:'#6b7a5a', desc:'Devastating bursts, then it must cool down' },
 };
 const TOWER_KEYS = Object.keys(TOWERS);
 const MAXLV = 4;
 const TARGETS = ['First', 'Last', 'Strong', 'Close'];
-// Airfield planes attack around their orbit, so the area they cover is orbit + gun range.
-const coverRange = (type, range) => type === 'airfield' ? TOWERS.airfield.orbit + range : range;
 
 const ENEMIES = {
   grunt:  { hp:32,  speed:1.25, reward:5,  r:0.27, color:'#e0574a', lives:1 },
@@ -316,7 +314,7 @@ const ENEMIES = {
 const DIFFS = [
   { id: 'easy',    name: 'Easy',    waves: 10, hp: 0.7,  lives: 0,  gold: 0,   reward: 3 },
   { id: 'medium',  name: 'Medium',  waves: 20, hp: 1.0,  lives: 0,  gold: 0,   reward: 6 },
-  { id: 'hard',    name: 'Hard',    waves: 30, hp: 1.25, lives: 0,  gold: -20, reward: 10 },
+  { id: 'hard',    name: 'Hard',    waves: 30, hp: 1.4, lives: 0,  gold: -20, reward: 10 },
   { id: 'endless', name: 'Endless', waves: 0,  hp: 1.0,  lives: 0,  gold: 0,   reward: 0 },
 ];
 const KILL_REWARD = 0.7; // multiplier on points paid per kill
@@ -325,7 +323,8 @@ const CROWN_PER_WAVES = 5; // crowns paid on a loss / endless: 1 per this many w
 // Workshop (meta progression). cost(n) = crowns for rank n (1-based).
 const LEVEL_COST = [0, 0, 2, 4, 7];             // unlock tower level 2, 3, 4
 // crowns to unlock each tower (0 = starts unlocked)
-const TOWER_UNLOCK = { archer: 0, mgun: 2, cannon: 2, laser: 3, frost: 2, acid: 3, tesla: 4, sniper: 5, airfield: 6, minigun: 12 };
+const TOWER_UNLOCK = { archer: 0, mgun: 4, cannon: 4, laser: 6, frost: 6, acid: 8, tesla: 8, sniper: 8, airfield: 16, minigun: 16 };
+const WS_ORDER = ['archer', 'mgun', 'cannon', 'frost', 'laser', 'acid', 'tesla', 'sniper', 'airfield', 'minigun']; // Workshop order
 // Special one-time Workshop upgrades per tower, bought with crowns.
 const PERKS = {
   minigun: { explosive: { name: 'Explosive bullets', label: '40% splash damage around every hit', cost: 4 } },
@@ -473,6 +472,10 @@ if (!meta.towers) { // migration: towers already invested in before tower locks 
   }
 }
 for (const k of TOWER_KEYS) if (!TOWER_UNLOCK[k]) meta.towers[k] = 'free';
+// Bought unlocks store the crowns paid (refunds give back what was paid, even after price changes).
+// Migration: 'true' = bought at the old prices.
+const OLD_UNLOCK = { mgun: 2, cannon: 2, laser: 3, frost: 2, acid: 3, tesla: 4, sniper: 5, airfield: 6, minigun: 12 };
+for (const k of TOWER_KEYS) if (meta.towers[k] === true) meta.towers[k] = OLD_UNLOCK[k] || TOWER_UNLOCK[k];
 const towerUnlocked = k => !!meta.towers[k];
 const saveMeta = () => store.set(META_KEY, meta);
 saveMeta();
@@ -486,7 +489,7 @@ function diffUnlocked(m, i) {
 function metaSpent() {
   let s = 0;
   for (const k of TOWER_KEYS) {
-    if (meta.towers[k] === true) s += TOWER_UNLOCK[k]; // bought (not free/migrated)
+    if (typeof meta.towers[k] === 'number') s += meta.towers[k]; // bought: crowns paid (free/migrated ones are 'free')
     for (let l = 2; l <= meta.levels[k]; l++) s += LEVEL_COST[l];
     for (const b in BOOSTS) for (let n = 1; n <= meta.boost[k][b]; n++) s += BOOSTS[b].cost(n);
     for (const p in PERKS[k] || {}) if (hasPerk(k, p)) s += PERKS[k][p].cost;
@@ -572,9 +575,9 @@ function minigunSound(on) {
   } catch (e) {}
 }
 // Sound played when each tower type fires (the minigun uses minigunSound instead).
-const FIRE_SFX = { archer: 'twang', mgun: 'rattle', cannon: 'thump', laser: 'pew', frost: 'chime', acid: 'hiss', tesla: 'zap', sniper: 'crack', airfield: 'brrt' };
+const FIRE_SFX = { archer: 'twang', mgun: 'rattle', cannon: 'thump', laser: 'pew', frost: 'chime', acid: 'hiss', tesla: 'zap', sniper: 'crack', airfield: 'cannon20' };
 // Minimum ms between two plays of the same sound (default 70), so rapid-fire towers don't turn into noise.
-const SFX_GAP = { rattle: 90, brrt: 90, hiss: 160, twang: 60, chime: 90, click: 30 };
+const SFX_GAP = { rattle: 90, cannon20: 150, hiss: 160, twang: 60, chime: 90, click: 30 };
 // ============================================================
 //  KEEP SCREEN AWAKE while a run is being played (Screen Wake Lock API).
 //  iOS drops the lock whenever the app is hidden, so it's re-requested when needed.
@@ -613,7 +616,9 @@ function sfx(k) {
       case 'chime': tone(1300, 1900, .09, 'sine', .04); break;
       case 'hiss': noise(.14, .035, 3800, .8); break;
       case 'crack': noise(.08, .1, 1800, 1.5); tone(320, 60, .1, 'square', .03); break;
-      case 'brrt': noise(.04, .04, 1500, 2); tone(230, 170, .04, 'square', .015); break;
+      case 'cannon20': // three heavy 20mm thumps, 60 ms apart
+        for (let i = 0; i < 3; i++) { noise(.06, .07, 650, 1.2, i * .06); tone(120, 55, .06, 'square', .03, i * .06); }
+        break;
       case 'missile': noise(.25, .04, 900, .7); tone(300, 900, .22, 'sawtooth', .02); break;
       case 'spinup': tone(160, 720, .35, 'sine', .035); break;
       case 'vent': noise(.6, .05, 5000, .5); tone(300, 200, .15, 'triangle', .04); break;
@@ -691,7 +696,10 @@ function startWave() {
   G.autoTimer = -1;
   for (const t of G.towers) t.fresh = false;
   if (!early) { save(); G.waveTime = 0; G.queue = []; }
-  for (const q of buildWave(n)) G.queue.push({ t: G.waveTime + q.t, type: q.type, w: n });
+  // Maps with several entrances send every enemy down each road (the second one slightly behind,
+  // so pairs don't stack where roads merge); each is worth half the points (see spawn).
+  for (const q of buildWave(n)) for (let r = 0; r < PATH.routes.length; r++)
+    G.queue.push({ t: G.waveTime + q.t + r * 0.3, type: q.type, w: n, route: r });
   G.queue.sort((a, b) => a.t - b.t);
   G.lastStart = G.waveTime;
   G.started = n;
@@ -750,13 +758,14 @@ function gameOver() {
   showEnd(false, `${G.map.name} · ${G.diff.name}: you cleared ${G.wave}${of} wave${G.wave === 1 ? '' : 's'}. Best: ${b}.`, earned, '');
 }
 
-function spawn(type, w) {
+function spawn(type, w, route = 0) {
   const T = ENEMIES[type];
   const hp = Math.round(T.hp * hpScale(w) * G.hpMul);
+  const multi = PATH.routes.length > 1 ? 0.5 : 1; // twice the enemies on multi-entrance maps, half the points each
   const e = { id: G.nextId++, w, type, hp, maxHp: hp,
-    route: G.spawnCount++ % PATH.routes.length, // alternate between a map's entrances
+    route: route % PATH.routes.length,
     speed: T.speed * (1 + Math.min(0.25, (w - 1) * 0.006)),
-    reward: Math.max(1, Math.round(T.reward * KILL_REWARD * (1 + 0.03 * (w - 1)))),
+    reward: Math.max(1, Math.round(T.reward * KILL_REWARD * multi * (1 + 0.03 * (w - 1)))),
     r: T.r, armor: (T.armor || 0) * (1 + Math.floor(w / 10) * 0.5), lives: T.lives, fatal: !!T.fatal,
     d: 0, off: (Math.random() - 0.5) * (type === 'swarm' ? 0.4 : 0.12),
     slowT: 0, slowAmt: 0, frozen: 0, freezeCd: 0, stun: 0, stunCd: 0, acidT: 0, acid: 0, acidSrc: null,
@@ -935,9 +944,17 @@ function fire(t, s, tgt) {
       break;
     }
     case 'airfield': {
-      // fired from the plane; the Lv 4 jet adds a homing missile every 4th shot
+      // fired from the plane: one hit of full damage, shown as a 3-round 20mm burst
+      // (heavy orange tracers and impact puffs, 0.06 s apart). The Lv 4 jet adds a homing missile every 4th shot.
       damage(tgt, s.dmg, false, t);
-      G.fx.push({ kind: 'line', x0: t.px, y0: t.py, x1: tgt.x, y1: tgt.y, life: 0.07, max: 0.07, color: '#ffe08a', w: 0.035 });
+      if (G.fx.length < 400) for (let i = 0; i < 3; i++) {
+        const delay = i * 0.06, hx = tgt.x + (Math.random() - 0.5) * 0.25, hy = tgt.y + (Math.random() - 0.5) * 0.25;
+        G.fx.push({ kind: 'line', delay, x0: t.px, y0: t.py, x1: hx, y1: hy, life: 0.08, max: 0.08, color: '#ffb35c', w: 0.06 });
+        for (let k = 0; k < 3; k++) {
+          const a = Math.random() * TAU, sp = 0.6 + Math.random() * 1.4;
+          G.fx.push({ kind: 'p', delay, x: hx, y: hy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.6, life: 0.3, max: 0.3, color: k ? '#8a7a6a' : '#ffd27a', size: 0.06 + Math.random() * 0.05 });
+        }
+      }
       if (s.missile && t.shots % 4 === 0) {
         G.proj.push({ kind: 'missile', x: t.px, y: t.py, tgt, tx: tgt.x, ty: tgt.y, speed: 7, dmg: s.dmg * 3, splash: 0.7, src: t });
         sfx('missile');
@@ -1004,7 +1021,7 @@ function update(dt) {
   // spawning
   if (G.waveActive) {
     G.waveTime += dt;
-    while (G.queue.length && G.queue[0].t <= G.waveTime) { const q = G.queue.shift(); spawn(q.type, q.w); }
+    while (G.queue.length && G.queue[0].t <= G.waveTime) { const q = G.queue.shift(); spawn(q.type, q.w, q.route); }
   }
 
   // enemies
@@ -1080,7 +1097,7 @@ function update(dt) {
         t.planes.push(p);
         t.px = p.x; t.py = p.y; // fire() shoots from (t.px, t.py)
         t.cds[i] -= dt;
-        const tgt = findTarget(t, s.range, p.x, p.y);
+        const tgt = findTarget(t, s.range); // planes hit anything inside the airfield's own range
         if (tgt && t.cds[i] <= 0) { fire(t, s, tgt); t.cds[i] = 1 / s.rate; }
         else if (!tgt && t.cds[i] < 0) t.cds[i] = 0;
       }
@@ -1122,6 +1139,7 @@ function update(dt) {
 
   // effects
   for (const f of G.fx) {
+    if (f.delay > 0) { f.delay -= dt; continue; } // delayed effects (airfield bursts) wait before showing
     f.life -= dt;
     if (f.kind === 'p') { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += (f.g === undefined ? 4 : f.g) * dt; if (f.g === undefined) f.vx *= 0.97; }
   }
@@ -1525,7 +1543,7 @@ function render() {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
       if (canBuild(c, r)) { rr(ctx, c + 0.08, r + 0.08, 0.84, 0.84, 0.12); ctx.fill(); }
   }
-  if (G.sel) rangeCircle(G.sel.x, G.sel.y, coverRange(G.sel.type, stats(G.sel).range));
+  if (G.sel) rangeCircle(G.sel.x, G.sel.y, stats(G.sel).range);
 
   const towers = [...G.towers].sort((a, b) => a.r - b.r);
   for (const t of towers) drawTower(ctx, t.type, t.level, t.ang, t.x, t.y, time, t.recoil, false, t);
@@ -1568,6 +1586,7 @@ function render() {
 
   // effects
   for (const f of G.fx) {
+    if (f.delay > 0) continue;
     const a = Math.max(0, Math.min(1, f.life / f.max));
     switch (f.kind) {
       case 'p':
@@ -1598,7 +1617,7 @@ function render() {
     const [hc, hr] = G.hover;
     if (inBounds(hc, hr)) {
       const ok = canBuild(hc, hr) && G.gold >= TOWERS[G.build].cost;
-      rangeCircle(hc + 0.5, hr + 0.5, coverRange(G.build, TOWERS[G.build].range * boostMul(G.build, 'rng')), ok);
+      rangeCircle(hc + 0.5, hr + 0.5, TOWERS[G.build].range * boostMul(G.build, 'rng'), ok);
       ctx.globalAlpha = 0.7; drawTower(ctx, G.build, 1, -Math.PI / 2, hc + 0.5, hr + 0.5, time); ctx.globalAlpha = 1;
     }
   }
@@ -1896,7 +1915,8 @@ function renderWorkshop() {
     h += `<div class="wsRow"><div class="lbl">${X.name}<i>${X.label}</i></div>${pips(meta[g], X.max)}${btn('g', g, meta[g], X.max, X.cost)}</div>`;
   }
   h += '</div>';
-  for (const k of TOWER_KEYS) {
+  // cheapest unlock at the top; ties follow WS_ORDER
+  for (const k of [...WS_ORDER].sort((a, b) => TOWER_UNLOCK[a] - TOWER_UNLOCK[b])) {
     const T = TOWERS[k], lv = meta.levels[k];
     h += `<div class="wsSec${towerUnlocked(k) ? '' : ' locked'}"><div class="wsTitle"><canvas data-icon="${k}"></canvas><div><b>${T.name}</b><br><small>${T.desc}</small></div></div>`;
     if (!towerUnlocked(k)) {
@@ -1933,7 +1953,7 @@ $('wsList').addEventListener('click', ev => {
   let cost, apply;
   if (act === 'unlock') {
     if (towerUnlocked(arg)) return;
-    cost = TOWER_UNLOCK[arg]; apply = () => { meta.towers[arg] = true; };
+    cost = TOWER_UNLOCK[arg]; apply = () => { meta.towers[arg] = cost; };
   } else if (act === 'perk') {
     const [k, p] = arg.split('.'); if (hasPerk(k, p)) return;
     cost = PERKS[k][p].cost; apply = () => { (meta.perks[k] = meta.perks[k] || {})[p] = true; };
@@ -1957,7 +1977,7 @@ $('btnRespec').addEventListener('click', () => {
     meta.crowns += spent;
     for (const k of TOWER_KEYS) {
       meta.levels[k] = 1; meta.boost[k] = freshBoost();
-      if (meta.towers[k] === true) delete meta.towers[k]; // bought unlocks are refunded; free ones stay
+      if (typeof meta.towers[k] === 'number') delete meta.towers[k]; // bought unlocks are refunded; free ones stay
     }
     meta.gold = 0; meta.lives = 0; meta.perks = {};
     saveMeta(); sfx('sell'); renderWorkshop();
