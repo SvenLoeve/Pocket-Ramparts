@@ -326,6 +326,20 @@ const CROWN_PER_WAVES = 5; // crowns paid on a loss / endless: 1 per this many w
 const LEVEL_COST = [0, 0, 2, 4, 7];             // unlock tower level 2, 3, 4
 // crowns to unlock each tower (0 = starts unlocked)
 const TOWER_UNLOCK = { archer: 0, mgun: 2, cannon: 2, laser: 3, frost: 2, acid: 3, tesla: 4, sniper: 5, airfield: 6, minigun: 12 };
+// Special one-time Workshop upgrades per tower, bought with crowns.
+const PERKS = {
+  minigun: { explosive: { name: 'Explosive bullets', label: '40% splash damage around every hit', cost: 4 } },
+  frost:   { freeze: { name: 'Deep freeze', label: 'Hits freeze enemies solid for 0.5 s', cost: 4 } },
+  archer:  { volley: { name: 'Volley', label: 'Every shot also fires an arrow at a second enemy', cost: 3 } },
+  mgun:    { rapid: { name: 'Rapid fire', label: '+50% fire rate', cost: 3 } },
+  cannon:  { shock: { name: 'Shockwave', label: 'Shells stun enemies for 0.4 s', cost: 4 } },
+  laser:   { focus: { name: 'Focusing lens', label: '+15% damage per hit on the same target (max +75%)', cost: 4 } },
+  acid:    { corrode: { name: 'Corrosion', label: 'Enemies in acid take +25% damage from all towers', cost: 5 } },
+  tesla:   { supercharge: { name: 'Supercharge', label: 'Chains jump 50% further, no damage loss per jump', cost: 4 } },
+  sniper:  { headshot: { name: 'Headshot', label: '20% chance for a triple-damage critical hit', cost: 4 } },
+  airfield: { wingman: { name: 'Wingman', label: 'A second plane joins on the opposite side', cost: 6 } },
+};
+const hasPerk = (type, id) => !!(meta.perks[type] && meta.perks[type][id]);
 const BOOSTS = {
   dmg: { name: 'Damage',    per: 0.10, max: 5, cost: n => n,     label: '+10% per rank' },
   rng: { name: 'Range',     per: 0.05, max: 3, cost: n => n,     label: '+5% per rank' },
@@ -341,7 +355,7 @@ function stats(t) {
   const b = TOWERS[t.type], l = t.level - 1;
   return {
     range: (b.range + 0.3 * l) * boostMul(t.type, 'rng'),
-    rate: b.rate * (1 + 0.12 * l) * boostMul(t.type, 'spd'),
+    rate: b.rate * (1 + 0.12 * l) * boostMul(t.type, 'spd') * (t.type === 'mgun' && hasPerk('mgun', 'rapid') ? 1.5 : 1),
     dmg: b.dmg * Math.pow(b.grow || 1.55, l) * boostMul(t.type, 'dmg'), // grow: damage multiplier per level
     splash: b.splash ? b.splash + 0.1 * l : 0,
     slow: b.slow ? Math.min(0.7, b.slow + 0.07 * l) : 0,
@@ -353,7 +367,14 @@ function stats(t) {
     missile: t.type === 'airfield' && t.level >= 4,     // airfield: jet fires missiles at Lv 4
     burst: b.burst ? b.burst + 0.35 * l : 0,             // minigun: seconds of firing before it overheats
     cooldown: b.cooldown ? b.cooldown - 0.6 * l : 0,     // minigun: seconds to cool down after overheating
-    explosive: t.type === 'minigun' && t.level >= 3,    // minigun: explosive bullets from Lv 3
+    explosive: t.type === 'minigun' && hasPerk('minigun', 'explosive'), // minigun: explosive bullets (Workshop perk)
+    freeze: t.type === 'frost' && hasPerk('frost', 'freeze'),             // frost: hits freeze enemies solid (Workshop perk)
+    volley: t.type === 'archer' && hasPerk('archer', 'volley'),
+    shock: t.type === 'cannon' && hasPerk('cannon', 'shock'),
+    focus: t.type === 'laser' && hasPerk('laser', 'focus'),
+    supercharge: t.type === 'tesla' && hasPerk('tesla', 'supercharge'),
+    headshot: t.type === 'sniper' && hasPerk('sniper', 'headshot'),
+    wingman: t.type === 'airfield' && hasPerk('airfield', 'wingman'),
     blast: t.type === 'minigun' ? 0.35 + 0.1 * Math.max(0, t.level - 3) : 0, // explosive bullet splash radius
   };
 }
@@ -428,7 +449,7 @@ for (const k of Object.keys(best)) if (!k.includes(':')) { best[k + ':endless'] 
 store.set(BEST_KEY, best);
 
 const META_KEY = 'pr_meta_v1';
-const meta = Object.assign({ crowns: 0, levels: {}, boost: {}, gold: 0, lives: 0, wins: {} }, store.get(META_KEY, {}));
+const meta = Object.assign({ crowns: 0, levels: {}, boost: {}, perks: {}, gold: 0, lives: 0, wins: {} }, store.get(META_KEY, {}));
 for (const k of TOWER_KEYS) {
   if (!meta.levels[k]) meta.levels[k] = 1;
   meta.boost[k] = Object.assign({ dmg: 0, rng: 0, spd: 0 }, meta.boost[k]);
@@ -457,6 +478,7 @@ function metaSpent() {
     if (meta.towers[k] === true) s += TOWER_UNLOCK[k]; // bought (not free/migrated)
     for (let l = 2; l <= meta.levels[k]; l++) s += LEVEL_COST[l];
     for (const b in BOOSTS) for (let n = 1; n <= meta.boost[k][b]; n++) s += BOOSTS[b].cost(n);
+    for (const p in PERKS[k] || {}) if (hasPerk(k, p)) s += PERKS[k][p].cost;
   }
   for (const g in GLOBALS) for (let n = 1; n <= meta[g]; n++) s += GLOBALS[g].cost(n);
   return s;
@@ -726,7 +748,7 @@ function spawn(type, w) {
     reward: Math.max(1, Math.round(T.reward * KILL_REWARD * (1 + 0.03 * (w - 1)))),
     r: T.r, armor: (T.armor || 0) * (1 + Math.floor(w / 10) * 0.5), lives: T.lives, fatal: !!T.fatal,
     d: 0, off: (Math.random() - 0.5) * (type === 'swarm' ? 0.4 : 0.12),
-    slowT: 0, slowAmt: 0, acidT: 0, acid: 0, acidSrc: null,
+    slowT: 0, slowAmt: 0, frozen: 0, freezeCd: 0, stun: 0, stunCd: 0, acidT: 0, acid: 0, acidSrc: null,
     dead: false, wob: Math.random() * TAU, hit: 0, x: 0, y: 0, dx: 0, dy: 1 };
   placeEnemy(e);
   G.enemies.push(e);
@@ -736,11 +758,12 @@ function placeEnemy(e) {
   const p = posAt(routeOf(e), e.d);
   e.x = p.x - p.dy * e.off; e.y = p.y + p.dx * e.off; e.dx = p.dx; e.dy = p.dy;
 }
-const curSpeed = e => e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1);
+const curSpeed = e => e.frozen > 0 || e.stun > 0 ? 0 : e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1);
 
 function damage(e, dmg, pierce, src, flash = true) {
   if (e.dead) return;
-  const d = pierce ? dmg : Math.max(dmg * 0.25, dmg - e.armor);
+  let d = pierce ? dmg : Math.max(dmg * 0.25, dmg - e.armor);
+  if (e.acidT > 0 && hasPerk('acid', 'corrode')) d *= 1.25; // Corrosion perk
   e.hp -= d;
   if (flash) e.hit = 0.08;
   if (e.hp <= 0) {
@@ -751,6 +774,18 @@ function damage(e, dmg, pierce, src, flash = true) {
     G.fx.push({ kind: 'text', x: e.x, y: e.y - 0.3, text: '+' + e.reward, life: 0.8, max: 0.8, color: '#f2c14e' });
     sfx('kill');
   }
+}
+// Deep freeze: stops an enemy completely (bosses only briefly), then it's immune for 1.5 s so it can't be frozen forever.
+function applyFreeze(e) {
+  if (e.freezeCd > 0) return;
+  e.frozen = e.type === 'boss' ? 0.25 : 0.5;
+  e.freezeCd = e.frozen + 1.5;
+}
+// Shockwave stun (cannon perk): same idea as freeze, with its own immunity timer.
+function applyStun(e) {
+  if (e.stunCd > 0) return;
+  e.stun = e.type === 'boss' ? 0.15 : 0.4;
+  e.stunCd = e.stun + 1.2;
 }
 function applySlow(e, amt, dur) {
   if (e.type === 'boss') amt *= 0.5;
@@ -763,10 +798,10 @@ function applyAcid(e, dps, dur, src) {
   e.acidT = Math.max(e.acidT, dur);
 }
 
-function findTarget(t, range, ox = t.x, oy = t.y) {
+function findTarget(t, range, ox = t.x, oy = t.y, exclude = null) {
   let bestE = null, bv = -Infinity; const r2 = range * range;
   for (const e of G.enemies) {
-    if (e.dead) continue;
+    if (e.dead || e === exclude) continue;
     const dx = e.x - ox, dy = e.y - oy, d2 = dx * dx + dy * dy;
     if (d2 > r2) continue;
     let v;
@@ -783,6 +818,10 @@ function fire(t, s, tgt) {
   switch (t.type) {
     case 'archer':
       G.proj.push({ kind: 'arrow', x: mx, y: my, tgt, tx: tgt.x, ty: tgt.y, speed: 11, dmg: s.dmg, src: t });
+      if (s.volley) { // Volley perk: a second arrow at another enemy in range
+        const t2 = findTarget(t, s.range, t.x, t.y, tgt);
+        if (t2) G.proj.push({ kind: 'arrow', x: mx, y: my, tgt: t2, tx: t2.x, ty: t2.y, speed: 11, dmg: s.dmg, src: t });
+      }
       break;
     case 'mgun': {
       // instant hit with a tracer, alternating barrels
@@ -802,9 +841,14 @@ function fire(t, s, tgt) {
       }
       hits.sort((a, b) => a[0] - b[0]);
       const n = Math.min(hits.length, s.beam);
-      for (let i = 0; i < n; i++) damage(hits[i][1], s.dmg, false, t);
+      if (s.focus) { // Focusing lens perk: ramps up while it keeps hitting the same target
+        t.focus = t.focusTgt === tgt ? Math.min(5, (t.focus || 0) + 1) : 0;
+        t.focusTgt = tgt;
+      }
+      const ldmg = s.dmg * (1 + 0.15 * (s.focus ? t.focus : 0));
+      for (let i = 0; i < n; i++) damage(hits[i][1], ldmg, false, t);
       const end = hits.length > s.beam ? hits[s.beam - 1][0] + 0.2 : len;
-      G.fx.push({ kind: 'beam', x0: mx, y0: my, x1: mx + dx * end, y1: my + dy * end, life: 0.22, max: 0.22 });
+      G.fx.push({ kind: 'beam', x0: mx, y0: my, x1: mx + dx * end, y1: my + dy * end, life: 0.22, max: 0.22, f: s.focus ? t.focus : 0 });
 
       break;
     }
@@ -827,24 +871,28 @@ function fire(t, s, tgt) {
       break;
     }
     case 'frost':
-      G.proj.push({ kind: 'shard', x: t.x, y: t.y - 0.1, tgt, tx: tgt.x, ty: tgt.y, speed: 8, dmg: s.dmg, splash: s.splash, slow: s.slow, slowDur: s.slowDur, src: t });
+      G.proj.push({ kind: 'shard', x: t.x, y: t.y - 0.1, tgt, tx: tgt.x, ty: tgt.y, speed: 8, dmg: s.dmg, splash: s.splash, slow: s.slow, slowDur: s.slowDur, freeze: s.freeze, src: t });
       break;
     case 'cannon': {
       const tt = Math.hypot(tgt.x - mx, tgt.y - my) / 6;
       const p = posAt(routeOf(tgt), tgt.d + curSpeed(tgt) * tt);
-      G.proj.push({ kind: 'ball', x: mx, y: my, tx: p.x, ty: p.y, speed: 6, dmg: s.dmg, splash: s.splash, src: t,
+      G.proj.push({ kind: 'ball', x: mx, y: my, tx: p.x, ty: p.y, speed: 6, dmg: s.dmg, splash: s.splash, shock: s.shock, src: t,
         total: Math.max(0.01, Math.hypot(p.x - mx, p.y - my)) });
       break;
     }
     case 'sniper':
-      damage(tgt, s.dmg, true, t);
+      if (s.headshot && Math.random() < 0.2) { // Headshot perk: critical hit
+        damage(tgt, s.dmg * 3, true, t);
+        G.fx.push({ kind: 'text', x: tgt.x, y: tgt.y - 0.55, text: 'CRIT!', life: 0.8, max: 0.8, color: '#ff6b6b' });
+      } else damage(tgt, s.dmg, true, t);
       G.fx.push({ kind: 'line', x0: mx, y0: my, x1: tgt.x, y1: tgt.y, life: 0.15, max: 0.15, color: '#fff6c8' });
       burst(tgt.x, tgt.y, '#fff6c8', 4);
       break;
     case 'tesla': {
       const hit = [tgt]; let cur = tgt;
       while (hit.length < s.chain) {
-        let nb = null, nd = 1.6 * 1.6;
+        const jump = s.supercharge ? 2.4 : 1.6; // Supercharge perk: longer jumps
+        let nb = null, nd = jump * jump;
         for (const e of G.enemies) {
           if (e.dead || hit.includes(e)) continue;
           const d2 = (e.x - cur.x) ** 2 + (e.y - cur.y) ** 2;
@@ -855,7 +903,7 @@ function fire(t, s, tgt) {
       }
       const pts = [{ x: t.x, y: t.y - 0.3 }, ...hit.map(e => ({ x: e.x, y: e.y }))];
       let dmg = s.dmg;
-      for (const e of hit) { damage(e, dmg, false, t); dmg *= 0.85; }
+      for (const e of hit) { damage(e, dmg, false, t); if (!s.supercharge) dmg *= 0.85; }
       G.fx.push({ kind: 'bolt', pts: jagged(pts), life: 0.18, max: 0.18 });
 
       break;
@@ -896,12 +944,14 @@ function impact(p) {
     for (const e of G.enemies) {
       if (e.dead) continue;
       if ((e.x - p.tx) ** 2 + (e.y - p.ty) ** 2 <= r2 + e.r * e.r) {
-        if (p.kind === 'shard') applySlow(e, p.slow, p.slowDur);
+        if (p.kind === 'shard') { applySlow(e, p.slow, p.slowDur); if (p.freeze) applyFreeze(e); }
+        if (p.shock) applyStun(e);
         damage(e, p.dmg, false, p.src);
       }
     }
     if (p.kind === 'ball' || p.kind === 'missile') {
       G.fx.push({ kind: 'ring', x: p.tx, y: p.ty, r: p.splash, life: 0.3, max: 0.3, color: '#ffb35c' });
+      if (p.shock) G.fx.push({ kind: 'ring', x: p.tx, y: p.ty, r: p.splash * 1.4, life: 0.45, max: 0.45, color: '#fff3b0' });
       burst(p.tx, p.ty, '#6b5a4a', 6);
       sfx('boom');
     } else {
@@ -950,6 +1000,10 @@ function update(dt) {
   for (const e of G.enemies) {
     if (e.dead) continue;
     if (e.slowT > 0) e.slowT -= dt;
+    if (e.frozen > 0) e.frozen -= dt;
+    if (e.freezeCd > 0) e.freezeCd -= dt;
+    if (e.stun > 0) e.stun -= dt;
+    if (e.stunCd > 0) e.stunCd -= dt;
     if (e.hit > 0) e.hit -= dt;
     if (e.acidT > 0) {
       e.acidT -= dt;
@@ -1007,11 +1061,18 @@ function update(dt) {
       // the plane circles the field (faster at higher levels) and shoots from where it is
       if (t.pAng === undefined) t.pAng = Math.random() * TAU;
       t.pAng += (1.3 + 0.25 * (t.level - 1)) * dt;
-      t.px = t.x + Math.cos(t.pAng) * TOWERS.airfield.orbit;
-      t.py = t.y + Math.sin(t.pAng) * TOWERS.airfield.orbit;
-      const tgt = findTarget(t, s.range, t.px, t.py);
-      if (tgt && t.cd <= 0) { fire(t, s, tgt); t.cd = 1 / s.rate; }
-      else if (!tgt && t.cd < 0) t.cd = 0;
+      // Wingman perk: a second plane on the opposite side, with its own gun cooldown
+      t.planes = []; t.cds = t.cds || [0, 0];
+      for (let i = 0; i < (s.wingman ? 2 : 1); i++) {
+        const a = t.pAng + i * Math.PI;
+        const p = { x: t.x + Math.cos(a) * TOWERS.airfield.orbit, y: t.y + Math.sin(a) * TOWERS.airfield.orbit, a };
+        t.planes.push(p);
+        t.px = p.x; t.py = p.y; // fire() shoots from (t.px, t.py)
+        t.cds[i] -= dt;
+        const tgt = findTarget(t, s.range, p.x, p.y);
+        if (tgt && t.cds[i] <= 0) { fire(t, s, tgt); t.cds[i] = 1 / s.rate; }
+        else if (!tgt && t.cds[i] < 0) t.cds[i] = 0;
+      }
       continue;
     }
     const tgt = findTarget(t, s.range);
@@ -1355,7 +1416,7 @@ function drawTower(c, type, level, ang, x, y, time, recoil = 0, parked = true, t
 
 function drawEnemy(c, e, time) {
   const T = ENEMIES[e.type], r = T.r;
-  const bob = Math.sin(time * (e.type === 'runner' ? 18 : 10) + e.wob) * 0.025;
+  const bob = e.frozen > 0 ? 0 : Math.sin(time * (e.type === 'runner' ? 18 : 10) + e.wob) * 0.025;
   const x = e.x, y = e.y + bob;
   c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(e.x, e.y + r * 0.85, r * 0.9, r * 0.3, 0, 0, TAU); c.fill();
   const body = e.hit > 0 ? '#ffffff' : T.color;
@@ -1370,6 +1431,18 @@ function drawEnemy(c, e, time) {
   }
   if (e.slowT > 0) { c.strokeStyle = 'rgba(160,225,255,0.9)'; c.lineWidth = 0.05; circle(c, x, y, r + 0.05); c.stroke(); }
   if (e.acidT > 0) { c.fillStyle = 'rgba(155,225,93,0.35)'; circle(c, x, y, r); c.fill(); c.strokeStyle = 'rgba(155,225,93,0.9)'; c.lineWidth = 0.04; circle(c, x, y, r + (e.slowT > 0 ? 0.1 : 0.05)); c.stroke(); }
+  if (e.stun > 0) { // stunned: little stars circling the head
+    c.fillStyle = '#fff3b0';
+    for (let i = 0; i < 3; i++) {
+      const a = time * 9 + i * TAU / 3;
+      circle(c, x + Math.cos(a) * r * 0.8, y - r - 0.08 + Math.sin(a) * r * 0.25, 0.045); c.fill();
+    }
+  }
+  if (e.frozen > 0) { // frozen solid: block of ice around the enemy
+    c.fillStyle = 'rgba(200,235,255,0.6)'; c.strokeStyle = 'rgba(255,255,255,0.95)'; c.lineWidth = 0.035;
+    rr(c, x - r - 0.07, y - r - 0.07, (r + 0.07) * 2, (r + 0.07) * 2, 0.08); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.moveTo(x - r * 0.6, y - r * 0.2); c.lineTo(x - r * 0.1, y - r * 0.7); c.stroke();
+  }
   // eyes
   const fx = e.dx, fy = e.dy, sx = -fy, sy = fx;
   for (const side of [-1, 1]) {
@@ -1460,7 +1533,7 @@ function render() {
   }
 
   // airfield planes fly above everything on the ground
-  for (const t of towers) if (t.type === 'airfield' && t.px !== undefined) drawPlane(ctx, t.level, t.px, t.py, t.pAng + Math.PI / 2, time, 1);
+  for (const t of towers) if (t.type === 'airfield' && t.planes) for (const p of t.planes) drawPlane(ctx, t.level, p.x, p.y, p.a + Math.PI / 2, time, 1);
 
   // projectiles
   for (const p of G.proj) {
@@ -1498,7 +1571,7 @@ function render() {
       case 'beam':
         ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(f.x0, f.y0); ctx.lineTo(f.x1, f.y1);
-        ctx.globalAlpha = a * 0.45; ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 0.2 * a + 0.04; ctx.stroke();
+        ctx.globalAlpha = a * 0.45; ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = (0.2 * a + 0.04) * (1 + 0.2 * (f.f || 0)); ctx.stroke();
         ctx.globalAlpha = a; ctx.strokeStyle = '#fff0f3'; ctx.lineWidth = 0.05 * a + 0.015; ctx.stroke(); break;
       case 'bolt':
         ctx.lineJoin = 'round';
@@ -1623,7 +1696,8 @@ function updateUI() {
     if (st.beam) extra = ` · Pierces ${st.beam} foes`;
     if (s.type === 'acid') extra = st.puddle ? ' · Acid puddles' : ' · Puddles at Lv 2';
     if (s.type === 'airfield') extra = ` · ${['Biplane', 'Fighter', 'Jet', 'Missile jet'][s.level - 1]}`;
-    if (s.type === 'minigun') extra = ` · Fires ${st.burst.toFixed(1)}s, cools ${st.cooldown.toFixed(1)}s${st.explosive ? ' · Explosive' : ' · Explosive at Lv 3'}`;
+    if (s.type === 'minigun') extra = ` · Fires ${st.burst.toFixed(1)}s, cools ${st.cooldown.toFixed(1)}s`;
+    for (const p in PERKS[s.type] || {}) if (hasPerk(s.type, p)) extra += ' · ⭐ ' + PERKS[s.type][p].name;
     $('infoStats').textContent = `DMG ${Math.round(st.dmg)} · RNG ${st.range.toFixed(1)} · ${st.rate.toFixed(2)}/s${extra} · Kills ${s.kills}`;
     if ($('infoIcon')._k !== s.type + s.level) { iconCanvas($('infoIcon'), s.type, s.level); $('infoIcon')._k = s.type + s.level; }
     $('btnTarget').textContent = '🎯 ' + TARGETS[s.target];
@@ -1830,6 +1904,12 @@ function renderWorkshop() {
       const B = BOOSTS[b], r = meta.boost[k][b];
       h += `<div class="wsRow"><div class="lbl">${B.name}<i>${B.label}</i></div>${pips(r, B.max)}${btn('b', k + '.' + b, r, B.max, B.cost)}</div>`;
     }
+    for (const p in PERKS[k] || {}) {
+      const P = PERKS[k][p];
+      const b = hasPerk(k, p) ? '<button class="buy" disabled>✓ Owned</button>'
+        : `<button class="buy${meta.crowns < P.cost ? ' poor' : ''}" data-act="perk" data-arg="${k}.${p}">👑 ${P.cost}</button>`;
+      h += `<div class="wsRow"><div class="lbl">⭐ ${P.name}<i>${P.label}</i></div>${b}</div>`;
+    }
     h += '</div>';
   }
   $('wsList').innerHTML = h;
@@ -1843,6 +1923,9 @@ $('wsList').addEventListener('click', ev => {
   if (act === 'unlock') {
     if (towerUnlocked(arg)) return;
     cost = TOWER_UNLOCK[arg]; apply = () => { meta.towers[arg] = true; };
+  } else if (act === 'perk') {
+    const [k, p] = arg.split('.'); if (hasPerk(k, p)) return;
+    cost = PERKS[k][p].cost; apply = () => { (meta.perks[k] = meta.perks[k] || {})[p] = true; };
   } else if (act === 'lv') {
     const L = meta.levels[arg] + 1; if (L > MAXLV) return;
     cost = LEVEL_COST[L]; apply = () => { meta.levels[arg] = L; };
@@ -1865,7 +1948,7 @@ $('btnRespec').addEventListener('click', () => {
       meta.levels[k] = 1; meta.boost[k] = { dmg: 0, rng: 0, spd: 0 };
       if (meta.towers[k] === true) delete meta.towers[k]; // bought unlocks are refunded; free ones stay
     }
-    meta.gold = 0; meta.lives = 0;
+    meta.gold = 0; meta.lives = 0; meta.perks = {};
     saveMeta(); sfx('sell'); renderWorkshop();
   });
 });
@@ -1876,7 +1959,7 @@ $('btnHelp').addEventListener('click', () => $('help').classList.toggle('hidden'
 $('btnSoundMenu').addEventListener('click', toggleSound);
 $('btnReset').addEventListener('click', () => askConfirm('Reset all progress?',
   'Crowns, Workshop upgrades, unlocked towers, cleared stages, best waves and your saved run are all erased. This can\'t be undone.', () => {
-    Object.assign(meta, { crowns: 0, gold: 0, lives: 0, wins: {}, towers: {} });
+    Object.assign(meta, { crowns: 0, gold: 0, lives: 0, wins: {}, towers: {}, perks: {} });
     for (const k of TOWER_KEYS) {
       meta.levels[k] = 1; meta.boost[k] = { dmg: 0, rng: 0, spd: 0 };
       if (!TOWER_UNLOCK[k]) meta.towers[k] = 'free';
