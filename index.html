@@ -462,9 +462,12 @@ function buildPath(map) {
   const blocked = new Map((map.block || []).map(([x, y, kind]) => [x + ',' + y, kind || CATS[map.cat].block]));
   const high = new Set((map.high || []).map(([x, y]) => x + ',' + y));   // high ground: +20% tower range
   const slick = new Set((map.slick || []).map(([x, y]) => x * 32 + y));  // icy road: enemies 20% faster
+  // PERF: open[row * COLS + col] = 1 where terrain allows building (no road, no block); avoids string keys in canBuild
+  const open = new Uint8Array(COLS * ROWS);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) open[r * COLS + c] = cells.has(c + ',' + r) || blocked.has(c + ',' + r) ? 0 : 1;
   const r0 = routes[0];
   const lava = [...blocked].filter(([, k]) => k === 'lava').map(([key]) => key.split(',').map(Number));
-  return { routes, cells, blocked, high, slick, lava: lava.length ? lava : null, last: r0.order[r0.order.length - 1] };
+  return { routes, cells, blocked, open, high, slick, lava: lava.length ? lava : null, last: r0.order[r0.order.length - 1] };
 }
 const HIGH_RANGE = 1.2, SLICK_SPEED = 1.2;
 const onSlick = e => PATH.slick.size > 0 && PATH.slick.has(Math.floor(e.x) * 32 + Math.floor(e.y));
@@ -686,6 +689,17 @@ function makeTower(type, c, r, o = {}) {
     spent: o.spent || TOWERS[type].cost, target: o.target || 0, fresh: !!o.fresh, kills: o.kills || 0,
     cd: 0, ang: -Math.PI / 2, recoil: 0, high: PATH.high.has(c + ',' + r) };
 }
+// PERF: stats are cached per tower (they only change on upgrade; Workshop changes can't happen mid-run).
+const tstats = t => t._st || (t._st = stats(t));
+// Towers live in G.towers (kept sorted by row for drawing order) and in G.tgrid for O(1) tile lookups.
+function addTower(t) {
+  G.towers.push(t); G.towers.sort((a, b) => a.r - b.r);
+  G.tgrid[t.r * COLS + t.c] = t;
+}
+function removeTower(t) {
+  G.towers = G.towers.filter(x => x !== t);
+  G.tgrid[t.r * COLS + t.c] = null;
+}
 
 function newGame(mapIdx, diffIdx, snap) {
   const map = MAPS[mapIdx], diff = DIFFS[diffIdx], cat = CATS[map.cat];
@@ -695,13 +709,14 @@ function newGame(mapIdx, diffIdx, snap) {
         lives: cat.lives + diff.lives + meta.lives * GLOBALS.lives.per,
         towers: [], enemies: [], proj: [], fx: [], puddles: [], spawnCount: 0,
         queue: [], waveActive: false, waveTime: 0, speed: 1, paused: false, over: false, time: 0,
-        build: null, hover: null, sel: null, autoTimer: -1, nextId: 1, started: 0, lastStart: 0 };
+        build: null, hover: null, sel: null, autoTimer: -1, nextId: 1, started: 0, lastStart: 0,
+        tgrid: new Array(COLS * ROWS).fill(null), tick: 0, corrode: hasPerk('acid', 'corrode') };
   G.maxLives = G.lives;
   if (snap) {
     G.wave = G.started = snap.wave; G.gold = snap.gold; G.lives = Math.min(snap.lives, G.maxLives);
     // towers whose tile is now road or blocked (map redesigned since the save) are refunded in full
     for (const t of snap.towers) {
-      if (canBuild(t.c, t.r) && TOWERS[t.type]) G.towers.push(makeTower(t.type, t.c, t.r, t));
+      if (canBuild(t.c, t.r) && TOWERS[t.type]) addTower(makeTower(t.type, t.c, t.r, t));
       else G.gold += t.spent || 0;
     }
   }
@@ -718,9 +733,9 @@ function save() {
     towers: G.towers.map(t => ({ type: t.type, c: t.c, r: t.r, level: t.level, spent: t.spent, target: t.target, fresh: t.fresh, kills: t.kills })) });
 }
 
-const towerAt = (c, r) => G.towers.find(t => t.c === c && t.r === r);
 const inBounds = (c, r) => c >= 0 && c < COLS && r >= 0 && r < ROWS;
-const canBuild = (c, r) => inBounds(c, r) && !PATH.cells.has(c + ',' + r) && !PATH.blocked.has(c + ',' + r) && !towerAt(c, r);
+const towerAt = (c, r) => inBounds(c, r) ? G.tgrid[r * COLS + c] : null;
+const canBuild = (c, r) => inBounds(c, r) && PATH.open[r * COLS + c] === 1 && !G.tgrid[r * COLS + c];
 
 // Waves can overlap: G.started = highest wave sent, G.wave = waves fully cleared.
 const EARLY_DELAY = 5;             // game-seconds after a wave starts before the next can be called early
@@ -770,7 +785,7 @@ function waveCleared() {
 }
 
 function endRun() {
-  G.over = true; G.waveActive = false; G.sel = null; G.build = null; G.queue = [];
+  G.over = true; G.waveActive = false; G.sel = null; G.build = null; G.queue = []; drawOnce = true;
   store.del(SAVE_KEY);
 }
 function showEnd(won, text, earned, note) {
@@ -815,9 +830,15 @@ function spawn(type, w, route = 0) {
   G.enemies.push(e);
 }
 const routeOf = e => PATH.routes[e.route];
+// PERF: enemies remember their current road segment (they only move forward), so no search and no allocation per tick.
 function placeEnemy(e) {
-  const p = posAt(routeOf(e), e.d);
-  e.x = p.x - p.dy * e.off; e.y = p.y + p.dx * e.off; e.dx = p.dx; e.dy = p.dy;
+  const S = routeOf(e).segs;
+  let i = e.seg || 0;
+  while (i < S.length - 1 && e.d >= S[i].start + S[i].len) i++;
+  e.seg = i;
+  const s = S[i], t = Math.max(0, Math.min(s.len, e.d - s.start));
+  const px = s.a.x + s.dx * t, py = s.a.y + s.dy * t;
+  e.x = px - s.dy * e.off; e.y = py + s.dx * e.off; e.dx = s.dx; e.dy = s.dy;
 }
 const curSpeed = e => e.frozen > 0 || e.stun > 0 ? 0 : e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1) * (onSlick(e) ? SLICK_SPEED : 1);
 
@@ -826,7 +847,7 @@ function damage(e, dmg, pierce, src, flash = true) {
   // pierce: true = ignores all armor, a number = the fraction of armor ignored (sniper 0.8)
   const pf = pierce === true ? 1 : pierce || 0;
   let d = pf >= 1 ? dmg : Math.max(dmg * 0.25, dmg - e.armor * (1 - pf));
-  if (e.acidT > 0 && hasPerk('acid', 'corrode')) d *= 1.25; // Corrosion perk
+  if (e.acidT > 0 && G.corrode) d *= 1.25; // Corrosion perk
   e.hp -= d;
   if (flash) e.hit = 0.08;
   if (e.hp <= 0) {
@@ -1058,8 +1079,27 @@ function banner(text) {
 // ============================================================
 //  UPDATE
 // ============================================================
+// PERF: a tower keeps its target between shots and only searches again when it's about to fire,
+// its target died or left range, or every 6th tick (so aim still follows the best target).
+function acquire(t, range, cd) {
+  const e = t.tgt;
+  if (cd > 0 && e && !e.dead && G.tick - t.tgtTick < 6) {
+    const dx = e.x - t.x, dy = e.y - t.y;
+    if (dx * dx + dy * dy <= range * range) return e;
+  }
+  t.tgtTick = G.tick;
+  return (t.tgt = findTarget(t, range));
+}
+// PERF: remove finished items in place instead of allocating a new array every tick.
+function compact(arr, keep) {
+  let j = 0;
+  for (let i = 0; i < arr.length; i++) { const v = arr[i]; if (keep(v)) arr[j++] = v; }
+  arr.length = j;
+}
+const aliveE = e => !e.dead, liveP = p => !p.done, liveF = f => f.life > 0;
+
 function update(dt) {
-  G.time += dt;
+  G.time += dt; G.tick++;
 
   // spawning
   if (G.waveActive) {
@@ -1098,13 +1138,13 @@ function update(dt) {
 
   // towers
   for (const t of G.towers) {
-    const s = stats(t);
+    const s = tstats(t);
     t.cd -= dt;
     if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 5);
     if (t.type === 'minigun') {
       // heat builds only while firing; when full it overheats and must cool down completely
       t.heat = t.heat || 0; t.spin = t.spin || 0;
-      const tgt = t.overheat ? null : findTarget(t, s.range);
+      const tgt = t.overheat ? null : acquire(t, s.range, t.cd);
       t.firing = false;
       if (t.overheat) {
         t.heat -= dt / s.cooldown;
@@ -1133,20 +1173,21 @@ function update(dt) {
       if (t.pAng === undefined) t.pAng = Math.random() * TAU;
       t.pAng += (1.3 + 0.25 * (t.level - 1)) * dt;
       // Wingman perk: a second plane on the opposite side, with its own gun cooldown
-      t.planes = []; t.cds = t.cds || [0, 0];
-      for (let i = 0; i < (s.wingman ? 2 : 1); i++) {
-        const a = t.pAng + i * Math.PI;
-        const p = { x: t.x + Math.cos(a) * TOWERS.airfield.orbit, y: t.y + Math.sin(a) * TOWERS.airfield.orbit, a };
-        t.planes.push(p);
+      const np = s.wingman ? 2 : 1;
+      if (!t.planes || t.planes.length !== np) t.planes = Array.from({ length: np }, () => ({ x: 0, y: 0, a: 0 }));
+      t.cds = t.cds || [0, 0];
+      for (let i = 0; i < np; i++) {
+        const a = t.pAng + i * Math.PI, p = t.planes[i];
+        p.x = t.x + Math.cos(a) * TOWERS.airfield.orbit; p.y = t.y + Math.sin(a) * TOWERS.airfield.orbit; p.a = a;
         t.px = p.x; t.py = p.y; // fire() shoots from (t.px, t.py)
         t.cds[i] -= dt;
-        const tgt = findTarget(t, s.range); // planes hit anything inside the airfield's own range
+        const tgt = acquire(t, s.range, Math.min(t.cds[0], np > 1 ? t.cds[1] : Infinity)); // planes hit anything inside the airfield's own range
         if (tgt && t.cds[i] <= 0) { fire(t, s, tgt); t.cds[i] = 1 / s.rate; }
         else if (!tgt && t.cds[i] < 0) t.cds[i] = 0;
       }
       continue;
     }
-    const tgt = findTarget(t, s.range);
+    const tgt = acquire(t, s.range, t.cd);
     if (tgt) {
       t.ang = Math.atan2(tgt.y - t.y, tgt.x - t.x);
       if (t.cd <= 0) { fire(t, s, tgt); t.cd = 1 / s.rate; t.recoil = 1; }
@@ -1169,7 +1210,7 @@ function update(dt) {
       if (!e.dead && (e.x - p.x) ** 2 + (e.y - p.y) ** 2 <= (p.r + e.r * 0.5) ** 2) applyAcid(e, p.dps, 1, p.src);
     }
   }
-  G.puddles = G.puddles.filter(p => p.life > 0);
+  compact(G.puddles, liveF);
 
   // projectiles
   for (const p of G.proj) {
@@ -1187,9 +1228,9 @@ function update(dt) {
     if (f.kind === 'p') { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += (f.g === undefined ? 4 : f.g) * dt; if (f.g === undefined) f.vx *= 0.97; }
   }
 
-  G.enemies = G.enemies.filter(e => !e.dead);
-  G.proj = G.proj.filter(p => !p.done);
-  G.fx = G.fx.filter(f => f.life > 0);
+  compact(G.enemies, aliveE);
+  compact(G.proj, liveP);
+  compact(G.fx, liveF);
 
   // clear waves in order once nothing of the oldest uncleared wave is left
   while (G.waveActive && !G.over) {
@@ -1211,8 +1252,9 @@ function update(dt) {
 // ============================================================
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
-const bgCanvas = document.createElement('canvas');
+const bgCanvas = document.createElement('canvas'), bgBase = document.createElement('canvas');
 let CS = 40, DPR = 1;
+let drawOnce = true; // PERF: while paused / game over / in menus the board is drawn once, not every frame
 
 function mulberry32(a) {
   return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -1430,8 +1472,7 @@ function renderBackground(c, map, path) {
   c.fillStyle = '#e5604d'; c.beginPath(); c.moveTo(cx, cy - 0.7); c.lineTo(cx + 0.24, cy - 0.62); c.lineTo(cx, cy - 0.54); c.fill();
 }
 
-function drawTower(c, type, level, ang, x, y, time, recoil = 0, parked = true, tw = null) { // tw: the live tower (minigun heat/spin)
-  const b = TOWERS[type];
+function drawTowerBase(c, x, y, level) {
   c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(x, y + 0.34, 0.38, 0.11, 0, 0, TAU); c.fill();
   rr(c, x - 0.38, y - 0.34, 0.76, 0.7, 0.14); c.fillStyle = '#50545c'; c.fill();
   rr(c, x - 0.38, y - 0.36, 0.76, 0.62, 0.14); c.fillStyle = '#7b8089'; c.fill();
@@ -1439,6 +1480,11 @@ function drawTower(c, type, level, ang, x, y, time, recoil = 0, parked = true, t
     c.fillStyle = i < level ? '#f2c14e' : 'rgba(0,0,0,0.3)';
     circle(c, x - 0.21 + i * 0.14, y + 0.27, 0.045); c.fill();
   }
+}
+// tw: the live tower (minigun heat/spin). Live towers skip the base: it's baked into the background (refreshTowerLayer).
+function drawTower(c, type, level, ang, x, y, time, recoil = 0, parked = true, tw = null) {
+  const b = TOWERS[type];
+  if (!tw) drawTowerBase(c, x, y, level);
   c.save(); c.translate(x, y - 0.06);
   const rk = -recoil * 0.07;
   switch (type) {
@@ -1545,21 +1591,31 @@ function drawTower(c, type, level, ang, x, y, time, recoil = 0, parked = true, t
   c.restore();
 }
 
-function drawEnemy(c, e, time) {
-  const T = ENEMIES[e.type], r = T.r;
-  const bob = e.frozen > 0 ? 0 : Math.sin(time * (e.type === 'runner' ? 18 : 10) + e.wob) * 0.025;
-  const x = e.x, y = e.y + bob;
-  c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(e.x, e.y + r * 0.85, r * 0.9, r * 0.3, 0, 0, TAU); c.fill();
-  const body = e.hit > 0 ? '#ffffff' : T.color;
-  c.fillStyle = body; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 0.04;
-  if (e.type === 'tank') { rr(c, x - r, y - r, r * 2, r * 2, r * 0.35); c.fill(); c.stroke();
+// Static part of an enemy (drawn into a sprite, see enemySprite). (fx, fy) = facing direction for the eyes.
+function drawEnemyBody(c, type, x, y, fx, fy, hit) {
+  const T = ENEMIES[type], r = T.r;
+  c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(x, y + r * 0.85, r * 0.9, r * 0.3, 0, 0, TAU); c.fill();
+  c.fillStyle = hit ? '#ffffff' : T.color; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 0.04;
+  if (type === 'tank') { rr(c, x - r, y - r, r * 2, r * 2, r * 0.35); c.fill(); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(x - r * 0.7, y - r * 0.75, r * 1.4, r * 0.25); }
   else { circle(c, x, y, r); c.fill(); c.stroke(); }
-  if (e.type === 'boss') {
+  if (type === 'boss') {
     c.fillStyle = '#f2c14e';
     c.beginPath(); c.moveTo(x - r * 0.55, y - r * 0.75); c.lineTo(x - r * 0.55, y - r * 1.25); c.lineTo(x - r * 0.25, y - r * 1.0);
     c.lineTo(x, y - r * 1.35); c.lineTo(x + r * 0.25, y - r * 1.0); c.lineTo(x + r * 0.55, y - r * 1.25); c.lineTo(x + r * 0.55, y - r * 0.75); c.closePath(); c.fill();
   }
+  const sx = -fy, sy = fx; // eyes
+  for (let side = -1; side <= 1; side += 2) {
+    const ex = x + fx * r * 0.35 + sx * r * 0.38 * side, ey = y + fy * r * 0.35 + sy * r * 0.38 * side - r * 0.1;
+    c.fillStyle = '#fff'; circle(c, ex, ey, r * 0.24); c.fill();
+    c.fillStyle = '#1b1b22'; circle(c, ex + fx * r * 0.08, ey + fy * r * 0.08, r * 0.12); c.fill();
+  }
+}
+function drawEnemy(c, e, time) {
+  const r = e.r;
+  const bob = e.frozen > 0 ? 0 : Math.sin(time * (e.type === 'runner' ? 18 : 10) + e.wob) * 0.025;
+  const x = e.x, y = e.y + bob;
+  c.drawImage(enemySprite(e.type, dirOf(e), e.hit > 0), x - SPR / 2, y - SPR / 2, SPR, SPR);
   if (e.slowT > 0) { c.strokeStyle = 'rgba(160,225,255,0.9)'; c.lineWidth = 0.05; circle(c, x, y, r + 0.05); c.stroke(); }
   if (e.acidT > 0) { c.fillStyle = 'rgba(155,225,93,0.35)'; circle(c, x, y, r); c.fill(); c.strokeStyle = 'rgba(155,225,93,0.9)'; c.lineWidth = 0.04; circle(c, x, y, r + (e.slowT > 0 ? 0.1 : 0.05)); c.stroke(); }
   if (e.stun > 0) { // stunned: little stars circling the head
@@ -1574,13 +1630,6 @@ function drawEnemy(c, e, time) {
     rr(c, x - r - 0.07, y - r - 0.07, (r + 0.07) * 2, (r + 0.07) * 2, 0.08); c.fill(); c.stroke();
     c.strokeStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.moveTo(x - r * 0.6, y - r * 0.2); c.lineTo(x - r * 0.1, y - r * 0.7); c.stroke();
   }
-  // eyes
-  const fx = e.dx, fy = e.dy, sx = -fy, sy = fx;
-  for (const side of [-1, 1]) {
-    const ex = x + fx * r * 0.35 + sx * r * 0.38 * side, ey = y + fy * r * 0.35 + sy * r * 0.38 * side - r * 0.1;
-    c.fillStyle = '#fff'; circle(c, ex, ey, r * 0.24); c.fill();
-    c.fillStyle = '#1b1b22'; circle(c, ex + fx * r * 0.08, ey + fy * r * 0.08, r * 0.12); c.fill();
-  }
   // hp bar
   if (e.hp < e.maxHp) {
     const w = Math.max(0.5, r * 2), f = Math.max(0, e.hp / e.maxHp), by = e.y - r - (e.type === 'boss' ? 0.3 : 0.16);
@@ -1590,16 +1639,19 @@ function drawEnemy(c, e, time) {
   }
 }
 
-function pxText(str, x, y, size, color, alpha = 1) {
-  ctx.save();
+// Outlined text in screen pixels. Call pxTextBegin() once before a batch (it leaves ctx in pixel space).
+let pxFont = 0;
+function pxTextBegin() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.globalAlpha = alpha;
-  ctx.font = `800 ${size}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.lineWidth = Math.max(3, size / 5); ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineJoin = 'round';
+  pxFont = 0;
+}
+function pxText(str, x, y, size, color, alpha = 1) {
+  if (pxFont !== size) { ctx.font = `800 ${size}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`; ctx.lineWidth = Math.max(3, size / 5); pxFont = size; }
+  ctx.globalAlpha = alpha;
   ctx.strokeText(str, x * CS, y * CS);
   ctx.fillStyle = color; ctx.fillText(str, x * CS, y * CS);
-  ctx.restore();
 }
 
 function rangeCircle(x, y, r, ok = true) {
@@ -1611,9 +1663,8 @@ function rangeCircle(x, y, r, ok = true) {
 
 function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!G) return;
-  ctx.drawImage(bgCanvas, 0, 0);
+  if (!G) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+  ctx.drawImage(bgCanvas, 0, 0); // opaque, so no clearRect needed
   ctx.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
   const time = G.time;
 
@@ -1644,13 +1695,19 @@ function render() {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
       if (canBuild(c, r)) { rr(ctx, c + 0.08, r + 0.08, 0.84, 0.84, 0.12); ctx.fill(); }
   }
-  if (G.sel) rangeCircle(G.sel.x, G.sel.y, stats(G.sel).range);
+  if (G.sel) rangeCircle(G.sel.x, G.sel.y, tstats(G.sel).range);
 
-  const towers = [...G.towers].sort((a, b) => a.r - b.r);
+  const towers = G.towers; // kept sorted by row (addTower)
   for (const t of towers) drawTower(ctx, t.type, t.level, t.ang, t.x, t.y, time, t.recoil, false, t);
   if (G.sel) { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 0.06; rr(ctx, G.sel.c + 0.04, G.sel.r + 0.04, 0.92, 0.92, 0.16); ctx.stroke(); }
 
-  const enemies = [...G.enemies].sort((a, b) => a.y - b.y);
+  // PERF: depth-sort enemies in place with an insertion sort (the order barely changes between frames, so ~O(n))
+  const enemies = G.enemies;
+  for (let i = 1; i < enemies.length; i++) {
+    const e = enemies[i]; let j = i - 1;
+    while (j >= 0 && enemies[j].y > e.y) { enemies[j + 1] = enemies[j]; j--; }
+    enemies[j + 1] = e;
+  }
   for (const e of enemies) drawEnemy(ctx, e, time);
 
   // minigun heat bars (red while cooling down after an overheat)
@@ -1723,32 +1780,68 @@ function render() {
     }
   }
 
-  // text effects (pixel space)
+  // text effects (pixel space). PERF: text state is set up once for the whole batch.
+  let textReady = false;
   for (const f of G.fx) {
+    if (f.kind !== 'text' && f.kind !== 'banner') continue;
+    if (!textReady) { pxTextBegin(); textReady = true; }
     const a = Math.max(0, Math.min(1, f.life / f.max));
     if (f.kind === 'text') pxText(f.text, f.x, f.y - (1 - a) * 0.5, 13, f.color, a);
-    else if (f.kind === 'banner') {
+    else {
       const t = 1 - a, alpha = t < 0.15 ? t / 0.15 : a < 0.25 ? a / 0.25 : 1;
       pxText(f.text, COLS / 2, ROWS * 0.42 - (1 - alpha) * 0.3, 24, '#ffffff', alpha);
     }
   }
+  ctx.globalAlpha = 1;
 }
 
 function resize() {
   const wrap = $('boardWrap');
   const w = wrap.clientWidth - 8, h = wrap.clientHeight - 8;
   CS = Math.max(10, Math.floor(Math.min(w / COLS, h / ROWS)));
-  DPR = Math.min(3, window.devicePixelRatio || 1);
+  // PERF: capped at 2x. iPhones are 3x, but 2x needs ~45% fewer pixels per frame and looks the same at this art style.
+  DPR = Math.min(2, window.devicePixelRatio || 1);
   const W = COLS * CS, H = ROWS * CS;
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
-  bgCanvas.width = canvas.width; bgCanvas.height = canvas.height;
+  bgBase.width = bgCanvas.width = canvas.width; bgBase.height = bgCanvas.height = canvas.height;
+  enemySprites.clear();
+  drawOnce = true;
   if (G) {
-    const c = bgCanvas.getContext('2d');
+    const c = bgBase.getContext('2d');
     c.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
     renderBackground(c, G.map, PATH);
+    refreshTowerLayer();
   }
 }
+// PERF: tower bases (shadow, plate, level pips) never move, so they're baked into the background
+// layer: bgBase = terrain only, bgCanvas = terrain + tower bases. Rebuilt only when towers change.
+function refreshTowerLayer() {
+  if (!G) return;
+  const c = bgCanvas.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(bgBase, 0, 0);
+  c.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
+  for (const t of G.towers) drawTowerBase(c, t.x, t.y, t.level);
+}
+// PERF: enemy bodies (shadow, body, crown, eyes) are pre-drawn once per type / facing / hit-flash
+// and stamped with drawImage, instead of ~12 path fills per enemy per frame.
+const enemySprites = new Map(), SPR = 1.3; // sprite box in cells, centred on the enemy
+function enemySprite(type, dir, hit) {
+  const key = type + dir + (hit ? 'h' : '');
+  let cv = enemySprites.get(key);
+  if (!cv) {
+    cv = document.createElement('canvas');
+    cv.width = cv.height = Math.ceil(SPR * CS * DPR);
+    const c = cv.getContext('2d');
+    c.setTransform(CS * DPR, 0, 0, CS * DPR, 0, 0);
+    drawEnemyBody(c, type, SPR / 2, SPR / 2, DIRS[dir][0], DIRS[dir][1], hit);
+    enemySprites.set(key, cv);
+  }
+  return cv;
+}
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const dirOf = e => Math.abs(e.dx) > Math.abs(e.dy) ? (e.dx > 0 ? 0 : 2) : (e.dy > 0 ? 1 : 3);
 
 // ============================================================
 //  UI
@@ -1817,7 +1910,7 @@ function updateUI() {
   $('shop').classList.toggle('hidden', !!s);
   $('info').classList.toggle('hidden', !s);
   if (s) {
-    const st = stats(s), b = TOWERS[s.type];
+    const st = tstats(s), b = TOWERS[s.type];
     $('infoName').textContent = `${b.name} · Lv ${s.level}${s.level >= MAXLV ? ' (max)' : ''}`;
     let extra = '';
     if (st.splash && s.type === 'cannon') extra = ' · Splash';
@@ -1879,7 +1972,7 @@ canvas.addEventListener('pointerup', ev => {
       if (G.gold >= cost) {
         G.gold -= cost;
         const t = makeTower(type, c, r, { fresh: !G.waveActive });
-        G.towers.push(t);
+        addTower(t); refreshTowerLayer();
         G.build = null;
         G.fx.push({ kind: 'ring', x: c + 0.5, y: r + 0.5, r: 0.6, life: 0.3, max: 0.3, color: '#ffffff' });
         sfx('build'); save();
@@ -1909,7 +2002,7 @@ $('btnUpgrade').addEventListener('click', () => {
   const t = G && G.sel; if (!t || t.level >= MAXLV || t.level >= meta.levels[t.type]) return;
   const c = upgradeCost(t);
   if (G.gold < c) { flash('sGold'); sfx('error'); return; }
-  G.gold -= c; t.spent += c; t.level++;
+  G.gold -= c; t.spent += c; t.level++; t._st = null; refreshTowerLayer();
   G.fx.push({ kind: 'ring', x: t.x, y: t.y, r: 0.7, life: 0.4, max: 0.4, color: '#f2c14e' });
   burst(t.x, t.y, '#f2c14e', 10);
   sfx('upgrade'); save(); uiSig = '';
@@ -1917,7 +2010,7 @@ $('btnUpgrade').addEventListener('click', () => {
 $('btnSell').addEventListener('click', () => {
   const t = G && G.sel; if (!t) return;
   G.gold += sellValue(t);
-  G.towers = G.towers.filter(x => x !== t);
+  removeTower(t); refreshTowerLayer();
   G.fx.push({ kind: 'text', x: t.x, y: t.y - 0.3, text: '+' + sellValue(t), life: 0.8, max: 0.8, color: '#f2c14e' });
   burst(t.x, t.y, '#9a9aa6', 10);
   G.sel = null; sfx('sell'); save(); uiSig = '';
@@ -1939,7 +2032,8 @@ function soundLabel() { const t = 'Sound: ' + (settings.sound ? 'On' : 'Off'); $
 function toggleSound() { settings.sound = !settings.sound; saveSettings(); soundLabel(); if (settings.sound) { unlockAudio(); sfx('build'); } }
 
 function showMenu() {
-  G = null; PATH = null;
+  if (pendingReload) { location.reload(); return; } // a new version was installed during the run
+  G = null; PATH = null; drawOnce = true;
   hideOverlays();
   $('menu').classList.remove('hidden');
   const snap = store.get(SAVE_KEY, null);
@@ -1970,10 +2064,9 @@ function showMenu() {
       return `<button class="chip${won ? ' won' : ''}${open ? '' : ' locked'}" data-d="${di}"><span>${d.name}</span><em>${sub}</em></button>`;
     }).join('');
     card.innerHTML = `<canvas></canvas><div class="mi"><b>${m.name}</b><small class="d">${m.desc}</small><div class="chips">${chips}</div></div>`;
-    const cv = card.querySelector('canvas'), dpr = Math.min(3, window.devicePixelRatio || 1), cs = 6;
-    cv.width = COLS * cs * dpr; cv.height = ROWS * cs * dpr;
-    const c = cv.getContext('2d'); c.setTransform(cs * dpr, 0, 0, cs * dpr, 0, 0);
-    renderBackground(c, m, buildPath(m));
+    // PERF: each map preview is drawn once per session and copied after that
+    const cv = card.querySelector('canvas'), pv = mapPreview(m);
+    cv.width = pv.width; cv.height = pv.height; cv.getContext('2d').drawImage(pv, 0, 0);
     card.addEventListener('click', ev => {
       const chip = ev.target.closest('.chip'); if (!chip) return;
       const di = +chip.dataset.d;
@@ -1988,6 +2081,19 @@ function showMenu() {
   soundLabel();
 }
 const snapDiff = snap => (snap.diffIdx === undefined ? 3 : snap.diffIdx); // pre-difficulty saves were endless
+const previews = new Map();
+function mapPreview(m) {
+  let cv = previews.get(m.id);
+  if (!cv) {
+    const dpr = Math.min(3, window.devicePixelRatio || 1), cs = 6;
+    cv = document.createElement('canvas');
+    cv.width = COLS * cs * dpr; cv.height = ROWS * cs * dpr;
+    const c = cv.getContext('2d'); c.setTransform(cs * dpr, 0, 0, cs * dpr, 0, 0);
+    renderBackground(c, m, buildPath(m));
+    previews.set(m.id, cv);
+  }
+  return cv;
+}
 
 $('btnContinue').addEventListener('click', () => {
   unlockAudio();
@@ -2149,7 +2255,7 @@ window.addEventListener('resize', () => resize());
 //  MAIN LOOP
 // ============================================================
 const STEP = 1 / 60;
-let lastT = performance.now(), acc = 0;
+let lastT = performance.now(), acc = 0, lastUI = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   if (G && !G.paused && !G.over) {
@@ -2158,8 +2264,11 @@ function frame(now) {
     while (acc >= STEP && n < 12) { update(STEP); acc -= STEP; n++; if (G.over) break; }
     if (n >= 12) acc = 0;
   }
-  render();
-  updateUI();
+  // PERF: only draw while the game is running (plus one frame after a change of state). A paused board under a
+  // blurred overlay used to be redrawn 60x a second, which also made iOS redo the blur every frame.
+  if (drawOnce || (G && !G.paused && !G.over)) { render(); drawOnce = false; }
+  // PERF: the HUD only needs ~10 updates a second; actions reset uiSig to refresh it right away.
+  if (uiSig === '' || now - lastUI >= 100) { lastUI = now; updateUI(); }
   syncWakeLock();
   minigunSound(!!G && !G.paused && !G.over && G.towers.some(t => t.firing));
   requestAnimationFrame(frame);
@@ -2169,7 +2278,16 @@ resize();
 showMenu();
 requestAnimationFrame(frame);
 
+// Updates: when a new version's service worker takes over, reload right away if we're in the menu,
+// otherwise as soon as the player returns to it (never in the middle of a run).
+var pendingReload = false;
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller; // false on the very first install: nothing to refresh
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || pendingReload) return;
+    pendingReload = true;
+    if (!G) location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
