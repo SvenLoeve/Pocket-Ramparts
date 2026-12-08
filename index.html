@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Pocket Ramparts</title>
-<meta name="claude:search" content="A casual 2D tower defense game for phones. Build archer, machine gun, cannon, laser, frost, acid, tesla, sniper, airfield and minigun towers along winding roads, upgrade them, and hold back endless waves of cartoon blobs and bosses. Eight maps across meadow, canyon, frost and volcano worlds with ponds, boulders, ice and lava, some with two entrances. Roguelite meta progression: winning earns crowns to unlock towers and permanent boosts in a workshop.">
+<meta name="claude:search" content="A casual 2D tower defense game for phones. Build archer, machine gun, cannon, laser, frost, acid, tesla, sniper, airfield and minigun towers along winding roads, upgrade them, and hold back endless waves of cartoon blobs and bosses. Sixteen maps across meadow, canyon, frost and volcano worlds with ponds, cacti, snowdrifts, frozen lakes and lava, raised plateaus that boost range and icy roads that speed enemies up; every volcano map has two entrances. Roguelite meta progression: winning earns crowns to unlock towers and permanent boosts in a workshop.">
 
 <style>
 :root{--bg:#16221a;--panel:#1f3026;--panel2:#2b4334;--panel3:#36533f;--text:#eef3e6;--muted:#a3b8a6;--accent:#f2c14e;--danger:#e5604d;--ok:#6cc56f;--blue:#7fc8f0}
@@ -171,8 +171,9 @@ button{font:inherit;color:inherit;cursor:pointer}
         <li>Tap a tower at the bottom, then tap a grass tile to build it. Drag to preview its range.</li>
         <li>Tap a built tower to upgrade it, sell it or change who it targets.</li>
         <li>Towers built between waves are fully refundable until the next wave starts.</li>
-        <li><b>Archer</b> fast · <b>Machine Gun</b> rapid fire · <b>Cannon</b> splash · <b>Laser</b> pierces a line · <b>Frost</b> slows · <b>Acid</b> damage over time · <b>Tesla</b> chains · <b>Sniper</b> ignores armor · <b>Airfield</b> a circling plane · <b>Minigun</b> huge bursts, then cools down.</li>
-        <li>Ponds, boulders, ice and lava can't be built on. Volcano maps have two entrances: every enemy comes down both roads, each worth half the points.</li>
+        <li><b>Archer</b> fast · <b>Machine Gun</b> rapid fire · <b>Cannon</b> splash · <b>Laser</b> pierces a line · <b>Frost</b> slows · <b>Acid</b> damage over time · <b>Tesla</b> chains · <b>Sniper</b> ignores most armor · <b>Airfield</b> a circling plane · <b>Minigun</b> huge bursts, then cools down.</li>
+        <li>Ponds, boulders, cacti, ice, snowdrifts and lava can't be built on. Towers on a raised ⛰ plateau get +20% range; enemies slide 20% faster over icy road.</li>
+        <li>Volcano maps have two entrances: every enemy comes down both roads, each worth half the points.</li>
         <li>5 seconds into a wave you can call the next one early for bonus points, handy when you're short on points.</li>
         <li>Every 5th wave brings a boss. Win Easy to unlock Medium and Endless, win Medium to unlock Hard.</li>
         <li>Wins earn 👑 crowns (double on a first clear). Losses still pay 1 👑 per 5 waves cleared.</li>
@@ -258,28 +259,58 @@ const THEMES = {
   volcano: { g1:'#4a3a37', g2:'#443532', edge:'#2b1f1d', path:'#9a8576', decor:['#ff7a3d','#6b4a42','#ffb347','#2e2222'], peb:'#6e5a52' },
 };
 // paths: one or more roads as grid waypoints [col,row], all ending at the castle.
-// block: tiles nobody can build on (pond / boulders / ice / lava, depending on the category).
+// block: tiles nobody can build on, [col,row] in the category's terrain or [col,row,kind]
+//        (water, rock, cactus, ice, drift, lake, lava).
+// high: raised plateaus (+20% tower range). slick: icy road tiles (enemies 20% faster). forest: decorative trees.
 const MAPS = [
-  { id: 'meadow', cat: 'meadow', name: 'Meadow', desc: 'Gentle winding road. A good start.', seed: 11, gold: 160,
-    paths: [[[4,-1],[4,2],[1,2],[1,5],[7,5],[7,8],[2,8],[2,11],[6,11],[6,13]]], block: [] },
-  { id: 'willow', cat: 'meadow', name: 'Willow Bend', desc: 'A lazy S-curve around a quiet pond.', seed: 53, gold: 160,
-    paths: [[[-1,2],[6,2],[6,6],[2,6],[2,10],[6,10],[6,12]]], block: [[7,7],[8,7],[7,8],[8,8],[8,9]] },
-  { id: 'canyon', cat: 'canyon', name: 'Red Canyon', desc: 'Shorter road, tougher foes.', seed: 23, gold: 170,
-    paths: [[[-1,1],[7,1],[7,4],[1,4],[1,7],[5,7],[5,10],[2,10],[2,12],[8,12]]], block: [] },
-  { id: 'riverbed', cat: 'canyon', name: 'Dry Riverbed', desc: 'Zigzag between boulders. Pick your spots.', seed: 61, gold: 170,
-    paths: [[[3,-1],[3,3],[7,3],[7,6],[1,6],[1,10],[6,10],[6,12]]],
-    block: [[0,1],[1,1],[6,0],[4,8],[5,8],[8,10],[8,11],[2,12],[3,12]] },
-  { id: 'spiral', cat: 'frost', name: 'Frost Spiral', desc: 'A long spiral into the ice.', seed: 37, gold: 140,
-    paths: [[[8,-1],[8,12],[1,12],[1,1],[6,1],[6,9],[3,9],[3,4]]], block: [] },
-  { id: 'glacier', cat: 'frost', name: 'Glacier Pass', desc: 'Two long lanes split by ice crystals.', seed: 71, gold: 150,
-    paths: [[[-1,11],[2,11],[2,1],[5,1],[5,11],[8,11]]],
-    block: [[3,5],[4,5],[3,6],[0,4],[7,3],[7,4],[0,0],[8,0]] },
-  { id: 'calderas', cat: 'volcano', name: 'Twin Calderas', desc: 'Two entrances merge into one road.', seed: 83, gold: 180,
-    paths: [[[1,-1],[1,4],[4,4],[4,8],[1,8],[1,12],[7,12]], [[7,-1],[7,4],[4,4],[4,8],[1,8],[1,12],[7,12]]],
-    block: [[3,1],[4,1],[5,1],[3,2],[4,2],[5,2],[6,9],[7,9],[6,10],[7,10],[8,6],[0,10]] },
-  { id: 'rift', cat: 'volcano', name: 'Magma Rift', desc: 'Two short roads to a castle in the middle.', seed: 97, gold: 190,
-    paths: [[[4,-1],[4,3],[7,3],[7,7]], [[-1,11],[4,11],[4,9],[2,9],[2,7],[7,7]]],
-    block: [[0,5],[1,5],[2,5],[3,5],[4,5],[5,5],[7,10],[8,10],[7,11],[8,11],[0,0],[1,0],[6,13],[7,13],[8,13]] },
+  { id: 'meadow', cat: 'meadow', name: 'Clover Hill', desc: 'A tight serpentine of five switchbacks. The gentlest start.', seed: 11, gold: 160,
+    paths: [[[-1,1],[7,1],[7,4],[1,4],[1,7],[7,7],[7,10],[1,10],[1,12],[6,12]]],
+    block: [[8,2],[8,3],[0,8],[0,9]] },
+  { id: 'willow', cat: 'meadow', name: 'Willow Brook', desc: 'Switchbacks run up and down beside a little brook.', seed: 53, gold: 160,
+    paths: [[[1,-1],[1,11],[3,11],[3,2],[5,2],[5,11],[7,11],[7,1]]],
+    block: [[0,12],[0,13],[1,13],[2,13],[3,13]] },
+  { id: 'glade', cat: 'meadow', name: 'Butterfly Glade', desc: 'A figure of eight: the road crosses itself twice.', seed: 29, gold: 160,
+    paths: [[[4,-1],[4,4],[7,4],[7,1],[1,1],[1,7],[4,7],[4,12],[7,12],[7,9],[2,9],[2,12]]],
+    block: [[0,10],[0,11],[8,6],[8,7]] },
+  { id: 'foxglove', cat: 'meadow', name: 'Foxglove Forest', desc: 'An uneven trail through the woods. Not every spot is equal.', seed: 41, gold: 160,
+    paths: [[[9,1],[2,1],[2,3],[6,3],[6,6],[1,6],[1,8],[4,8],[4,10],[7,10],[7,12],[3,12]]],
+    block: [[0,11],[0,12],[8,7],[8,8]], forest: true },
+  { id: 'canyon', cat: 'canyon', name: 'Red Canyon', desc: 'Three long sweeps past cactus patches. High rocks give extra range.', seed: 23, gold: 170,
+    paths: [[[-1,1],[7,1],[7,5],[1,5],[1,9],[7,9],[7,12],[2,12]]],
+    block: [[3,3,'cactus'],[0,7,'cactus'],[5,7,'cactus'],[4,11,'cactus'],[8,11,'cactus'],[0,2],[0,3],[8,3]], high: [[5,3],[3,7]] },
+  { id: 'riverbed', cat: 'canyon', name: 'Dry Riverbed', desc: 'The road follows a dry river, its banks lined with boulders.', seed: 61, gold: 170,
+    paths: [[[-1,1],[3,1],[3,4],[6,4],[6,9],[2,9],[2,12],[7,12]]],
+    block: [[1,3],[4,2],[5,6],[7,6],[3,7],[1,10],[3,11],[5,11],[0,5,'cactus'],[8,9,'cactus'],[8,2,'cactus']], high: [[4,7]] },
+  { id: 'mesa', cat: 'canyon', name: 'Mesa Ring', desc: 'The road circles a great mesa. Its ledges give extra range.', seed: 67, gold: 170,
+    paths: [[[4,-1],[4,1],[7,1],[7,11],[1,11],[1,1],[2,1]]],
+    block: [[3,4],[4,4],[5,4],[3,5],[4,5],[5,5],[3,6],[4,6],[5,6],[3,7],[4,7],[5,7],[3,8],[4,8],[5,8],[0,5,'cactus'],[8,8,'cactus'],[5,13,'cactus']], high: [[2,6],[6,6]] },
+  { id: 'rattlesnake', cat: 'canyon', name: 'Rattlesnake Pass', desc: 'One long hairpin through a cactus field. Find the few good spots.', seed: 79, gold: 180,
+    paths: [[[2,-1],[2,11],[6,11],[6,1]]],
+    block: [[4,1,'cactus'],[3,3,'cactus'],[5,3,'cactus'],[4,4,'cactus'],[3,6,'cactus'],[5,6,'cactus'],[4,8,'cactus'],[3,9,'cactus'],[5,10,'cactus'],[0,3,'cactus'],[1,6,'cactus'],[0,9,'cactus'],[8,4,'cactus'],[7,7,'cactus'],[8,10,'cactus'],[0,12],[1,12],[7,13]], high: [[4,6]] },
+  { id: 'spiral', cat: 'frost', name: 'Frost Spiral', desc: 'One wide lap around a field of ice crystals.', seed: 37, gold: 150,
+    paths: [[[8,-1],[8,12],[1,12],[1,2],[5,2]]],
+    block: [[3,4],[4,4],[6,5],[2,7],[3,7],[4,7],[5,9],[6,9],[3,11],[4,11],[7,1],[0,6],[0,7]] },
+  { id: 'glacier', cat: 'frost', name: 'Glacier Pass', desc: 'Three long lanes split by walls of ice.', seed: 71, gold: 150,
+    paths: [[[1,-1],[1,11],[4,11],[4,1],[7,1],[7,12]]],
+    block: [[2,1],[2,2],[2,3],[2,4],[2,5],[2,6],[2,7],[2,8],[2,9],[6,2],[6,3],[6,4],[6,5],[6,6],[6,7],[6,8],[6,9],[6,10],[0,5]] },
+  { id: 'avalanche', cat: 'frost', name: 'Avalanche Run', desc: 'Nearly straight and very short, with snowdrifts everywhere.', seed: 89, gold: 220,
+    paths: [[[1,-1],[1,11],[7,11]]],
+    block: [[3,1,'drift'],[6,1,'drift'],[4,3,'drift'],[7,3,'drift'],[2,5,'drift'],[5,5,'drift'],[8,6,'drift'],[3,7,'drift'],[6,7,'drift'],[0,8,'drift'],[4,9,'drift'],[7,9,'drift'],[2,13,'drift'],[5,13,'drift'],[0,2,'drift'],[8,12,'drift'],[3,12,'drift']] },
+  { id: 'lake', cat: 'frost', name: 'Frozen Lake', desc: 'The road crosses a frozen lake, where enemies slide faster.', seed: 59, gold: 180,
+    paths: [[[-1,1],[6,1],[6,11],[1,11]]],
+    block: [[3,4,'lake'],[4,4,'lake'],[5,4,'lake'],[7,4,'lake'],[8,4,'lake'],[3,5,'lake'],[4,5,'lake'],[5,5,'lake'],[7,5,'lake'],[8,5,'lake'],[3,6,'lake'],[4,6,'lake'],[5,6,'lake'],[7,6,'lake'],[8,6,'lake'],[3,7,'lake'],[4,7,'lake'],[5,7,'lake'],[7,7,'lake'],[8,7,'lake'],[3,8,'lake'],[4,8,'lake'],[5,8,'lake'],[7,8,'lake'],[8,8,'lake'],[0,4],[1,7]], slick: [[6,4],[6,5],[6,6],[6,7],[6,8]] },
+  { id: 'calderas', cat: 'volcano', name: 'Twin Calderas', desc: 'Two entrances merge halfway into one road.', seed: 83, gold: 180,
+    paths: [[[1,-1],[1,6],[4,6],[4,9],[7,9],[7,12],[1,12]], [[7,-1],[7,3],[4,3],[4,6],[4,9],[7,9],[7,12],[1,12]]],
+    block: [[3,0],[4,0],[3,1],[4,1],[6,6],[7,6],[2,10],[3,10],[0,9]] },
+  { id: 'rift', cat: 'volcano', name: 'Magma Rift', desc: 'Two separate roads. Only a few spots reach both.', seed: 97, gold: 190,
+    paths: [[[4,-1],[4,3],[1,3],[1,6],[7,6],[7,7]], [[-1,11],[3,11],[3,9],[7,9],[7,7]]],
+    block: [[0,7],[1,7],[2,7],[3,7],[4,7],[5,7],[0,8],[1,8],[2,8],[3,8],[4,8],[5,8],[0,0],[8,12],[8,13],[7,13]] },
+  { id: 'forks', cat: 'volcano', name: 'Ashen Forks', desc: 'Twin lanes split by a lava river. Stepping stones reach both.', seed: 101, gold: 200,
+    paths: [[[0,-1],[0,3],[3,3],[3,12],[4,12]], [[8,-1],[8,3],[5,3],[5,12],[4,12]]],
+    block: [[4,0],[4,1],[4,2],[4,3],[4,4],[4,6],[4,7],[4,8],[4,10],[4,11],[1,8],[7,6]] },
+  { id: 'crossfire', cat: 'volcano', name: 'Cinder Crossfire', desc: 'Roads from the top and the bottom meet at a castle in the middle.', seed: 113, gold: 200,
+    paths: [[[1,-1],[1,3],[7,3],[7,6],[4,6],[4,7]], [[7,14],[7,10],[1,10],[1,7],[4,7]]],
+    block: [[0,6],[1,6],[2,6],[6,7],[7,7],[8,7],[0,0],[8,13]] },
 ];
 for (const m of MAPS) m.theme = THEMES[m.cat];
 const OLD_MAP_ORDER = ['meadow', 'canyon', 'spiral']; // map order of saves from before map ids were stored
@@ -294,8 +325,8 @@ const TOWERS = {
   frost:    { name:'Frost',       cost:70,  range:2.1, rate:0.9,  dmg:5,   splash:0.7, slow:0.4, slowDur:1.6, color:'#7fc8f0', desc:'Slows enemies in an area' },
   acid:     { name:'Acid',        cost:110, range:1.9, rate:6,    dmg:8,   color:'#9be15d', desc:'Acid damage over time, melts armor' },
   tesla:    { name:'Tesla',       cost:120, range:2.3, rate:0.75, dmg:18,  chain:3, color:'#b98be0', desc:'Lightning chains between foes' },
-  sniper:   { name:'Sniper',      cost:140, range:4.6, rate:0.35, dmg:49,  pierce:true, color:'#d9d2b8', desc:'Huge range, ignores armor' },
-  airfield: { name:'Airfield',    cost:160, range:2.9, rate:1.5,  dmg:20,  orbit:1.3, color:'#8fb3d9', desc:'Planes with 20mm cannons strafe anything in range' },
+  sniper:   { name:'Sniper',      cost:140, range:4.6, rate:0.35, dmg:49,  pierce:0.8, color:'#d9d2b8', desc:'Huge range, ignores 80% of armor' },
+  airfield: { name:'Airfield',    cost:160, range:2.9, rate:1.5,  dmg:15,  orbit:1.3, color:'#8fb3d9', desc:'Planes with 20mm cannons strafe anything in range' },
   minigun:  { name:'Minigun',     cost:240, range:2.6, rate:15,   dmg:8,   grow:1.3, burst:2.5, cooldown:5, color:'#6b7a5a', desc:'Devastating bursts, then it must cool down' },
 };
 const TOWER_KEYS = Object.keys(TOWERS);
@@ -359,14 +390,14 @@ const freshBoost = () => ({ dmg: 0, rng: 0, spd: 0, heat: 0, cool: 0 });
 function stats(t) {
   const b = TOWERS[t.type], l = t.level - 1;
   return {
-    range: (b.range + 0.3 * l) * boostMul(t.type, 'rng'),
+    range: (b.range + 0.3 * l) * boostMul(t.type, 'rng') * (t.high ? HIGH_RANGE : 1),
     rate: b.rate * (1 + 0.12 * l) * boostMul(t.type, 'spd') * (t.type === 'mgun' && hasPerk('mgun', 'rapid') ? 1.5 : 1),
     dmg: b.dmg * Math.pow(b.grow || 1.55, l) * boostMul(t.type, 'dmg'), // grow: damage multiplier per level
     splash: b.splash ? b.splash + 0.1 * l : 0,
     slow: b.slow ? Math.min(0.7, b.slow + 0.07 * l) : 0,
     slowDur: b.slowDur || 0,
     chain: b.chain ? b.chain + l : 0,
-    pierce: !!b.pierce,
+    pierce: b.pierce || 0,                           // fraction of armor ignored
     beam: b.beam ? b.beam + l : 0,                     // laser: enemies pierced per shot
     puddle: t.type === 'acid' && t.level >= 2,          // acid: leaves puddles from Lv 2
     missile: t.type === 'airfield' && t.level >= 4,     // airfield: jet fires missiles at Lv 4
@@ -427,10 +458,16 @@ function buildPath(map) {
   const routes = map.paths.map(makeRoute);
   const cells = new Set();
   for (const r of routes) for (const [x, y] of r.order) cells.add(x + ',' + y);
-  const blocked = new Set((map.block || []).map(([x, y]) => x + ',' + y));
+  // blocked: 'col,row' -> terrain kind (the category's default unless the tile names its own)
+  const blocked = new Map((map.block || []).map(([x, y, kind]) => [x + ',' + y, kind || CATS[map.cat].block]));
+  const high = new Set((map.high || []).map(([x, y]) => x + ',' + y));   // high ground: +20% tower range
+  const slick = new Set((map.slick || []).map(([x, y]) => x * 32 + y));  // icy road: enemies 20% faster
   const r0 = routes[0];
-  return { routes, cells, blocked, block: CATS[map.cat].block, last: r0.order[r0.order.length - 1] };
+  const lava = [...blocked].filter(([, k]) => k === 'lava').map(([key]) => key.split(',').map(Number));
+  return { routes, cells, blocked, high, slick, lava: lava.length ? lava : null, last: r0.order[r0.order.length - 1] };
 }
+const HIGH_RANGE = 1.2, SLICK_SPEED = 1.2;
+const onSlick = e => PATH.slick.size > 0 && PATH.slick.has(Math.floor(e.x) * 32 + Math.floor(e.y));
 function posAt(route, d) {
   const S = route.segs; let s = S[S.length - 1];
   for (const g of S) { if (d < g.start + g.len) { s = g; break; } }
@@ -647,7 +684,7 @@ let towerIdSeq = 1;
 function makeTower(type, c, r, o = {}) {
   return { id: towerIdSeq++, type, c, r, x: c + 0.5, y: r + 0.5, level: o.level || 1,
     spent: o.spent || TOWERS[type].cost, target: o.target || 0, fresh: !!o.fresh, kills: o.kills || 0,
-    cd: 0, ang: -Math.PI / 2, recoil: 0 };
+    cd: 0, ang: -Math.PI / 2, recoil: 0, high: PATH.high.has(c + ',' + r) };
 }
 
 function newGame(mapIdx, diffIdx, snap) {
@@ -662,7 +699,11 @@ function newGame(mapIdx, diffIdx, snap) {
   G.maxLives = G.lives;
   if (snap) {
     G.wave = G.started = snap.wave; G.gold = snap.gold; G.lives = Math.min(snap.lives, G.maxLives);
-    for (const t of snap.towers) G.towers.push(makeTower(t.type, t.c, t.r, t));
+    // towers whose tile is now road or blocked (map redesigned since the save) are refunded in full
+    for (const t of snap.towers) {
+      if (canBuild(t.c, t.r) && TOWERS[t.type]) G.towers.push(makeTower(t.type, t.c, t.r, t));
+      else G.gold += t.spent || 0;
+    }
   }
   if (settings.auto) G.autoTimer = NEXT_WAVE_DELAY;
   hideOverlays();
@@ -778,11 +819,13 @@ function placeEnemy(e) {
   const p = posAt(routeOf(e), e.d);
   e.x = p.x - p.dy * e.off; e.y = p.y + p.dx * e.off; e.dx = p.dx; e.dy = p.dy;
 }
-const curSpeed = e => e.frozen > 0 || e.stun > 0 ? 0 : e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1);
+const curSpeed = e => e.frozen > 0 || e.stun > 0 ? 0 : e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1) * (onSlick(e) ? SLICK_SPEED : 1);
 
 function damage(e, dmg, pierce, src, flash = true) {
   if (e.dead) return;
-  let d = pierce ? dmg : Math.max(dmg * 0.25, dmg - e.armor);
+  // pierce: true = ignores all armor, a number = the fraction of armor ignored (sniper 0.8)
+  const pf = pierce === true ? 1 : pierce || 0;
+  let d = pf >= 1 ? dmg : Math.max(dmg * 0.25, dmg - e.armor * (1 - pf));
   if (e.acidT > 0 && hasPerk('acid', 'corrode')) d *= 1.25; // Corrosion perk
   e.hp -= d;
   if (flash) e.hit = 0.08;
@@ -902,9 +945,9 @@ function fire(t, s, tgt) {
     }
     case 'sniper':
       if (s.headshot && Math.random() < 0.2) { // Headshot perk: critical hit
-        damage(tgt, s.dmg * 3, true, t);
+        damage(tgt, s.dmg * 3, s.pierce, t);
         G.fx.push({ kind: 'text', x: tgt.x, y: tgt.y - 0.55, text: 'CRIT!', life: 0.8, max: 0.8, color: '#ff6b6b' });
-      } else damage(tgt, s.dmg, true, t);
+      } else damage(tgt, s.dmg, s.pierce, t); // ignores 80% of armor
       G.fx.push({ kind: 'line', x0: mx, y0: my, x1: tgt.x, y1: tgt.y, life: 0.15, max: 0.15, color: '#fff6c8' });
       burst(tgt.x, tgt.y, '#fff6c8', 4);
       break;
@@ -956,7 +999,7 @@ function fire(t, s, tgt) {
         }
       }
       if (s.missile && t.shots % 4 === 0) {
-        G.proj.push({ kind: 'missile', x: t.px, y: t.py, tgt, tx: tgt.x, ty: tgt.y, speed: 7, dmg: s.dmg * 3, splash: 0.7, src: t });
+        G.proj.push({ kind: 'missile', x: t.px, y: t.py, tgt, tx: tgt.x, ty: tgt.y, speed: 7, dmg: s.dmg * 2, splash: 0.7, src: t });
         sfx('missile');
       }
       break;
@@ -1182,8 +1225,8 @@ function rr(c, x, y, w, h, r) {
 function circle(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, TAU); }
 
 // Unbuildable terrain tile. Neighbouring tiles of the same kind merge into one pond / lava pool.
-function drawBlock(c, kind, col, r, rnd, set) {
-  const has = (dx, dy) => set.has((col + dx) + ',' + (r + dy));
+function drawBlock(c, kind, col, r, rnd, blocked) {
+  const has = (dx, dy) => blocked.get((col + dx) + ',' + (r + dy)) === kind;
   const rim = (color, w) => {
     c.strokeStyle = color; c.lineWidth = w; c.lineCap = 'round'; c.beginPath();
     if (!has(0, -1)) { c.moveTo(col, r + w / 2); c.lineTo(col + 1, r + w / 2); }
@@ -1223,7 +1266,49 @@ function drawBlock(c, kind, col, r, rnd, set) {
     const x = col + 0.2 + rnd() * 0.3, y = r + 0.3 + rnd() * 0.4;
     c.moveTo(x, y); c.lineTo(x + 0.15, y - 0.08); c.lineTo(x + 0.3, y + 0.04); c.stroke();
     rim('#2b1f1d', 0.1);
+  } else if (kind === 'cactus') {
+    // saguaro: trunk with two arms on a little sand patch
+    const x = cx + (rnd() - 0.5) * 0.15;
+    c.fillStyle = 'rgba(0,0,0,0.2)'; c.beginPath(); c.ellipse(x + 0.06, cy + 0.36, 0.26, 0.08, 0, 0, TAU); c.fill();
+    c.fillStyle = '#3f8a4a';
+    rr(c, x - 0.09, cy - 0.38, 0.18, 0.74, 0.09); c.fill();
+    rr(c, x - 0.3, cy - 0.12, 0.12, 0.3, 0.06); c.fill(); rr(c, x - 0.3, cy + 0.06, 0.24, 0.1, 0.05); c.fill();
+    rr(c, x + 0.18, cy - 0.26, 0.12, 0.3, 0.06); c.fill(); rr(c, x + 0.06, cy - 0.04, 0.24, 0.1, 0.05); c.fill();
+    c.strokeStyle = '#2d6b37'; c.lineWidth = 0.025; c.beginPath(); c.moveTo(x, cy - 0.32); c.lineTo(x, cy + 0.32); c.stroke();
+    c.fillStyle = '#f29bb4'; circle(c, x, cy - 0.39, 0.05); c.fill();
+  } else if (kind === 'drift') {
+    // snowdrift: soft white mounds with blue shading
+    c.fillStyle = 'rgba(90,130,170,0.25)'; c.beginPath(); c.ellipse(cx + 0.05, cy + 0.22, 0.44, 0.16, 0, 0, TAU); c.fill();
+    for (const [dx, dy, s] of [[-0.16, 0.06, 0.26], [0.14, 0.1, 0.22], [0, -0.06, 0.24]]) {
+      c.fillStyle = '#f7fbff'; c.beginPath(); c.ellipse(cx + dx, cy + dy, s, s * 0.7, 0, Math.PI, TAU); c.lineTo(cx + dx + s, cy + dy + 0.08); c.lineTo(cx + dx - s, cy + dy + 0.08); c.fill();
+    }
+    c.fillStyle = 'rgba(150,185,215,0.55)'; c.beginPath(); c.ellipse(cx + 0.1, cy + 0.12, 0.2, 0.05, 0, 0, TAU); c.fill();
+  } else if (kind === 'lake') {
+    // frozen water: pale ice with cracks
+    c.fillStyle = '#a9d4ec'; c.fillRect(col, r, 1.01, 1.01);
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.ellipse(col + 0.3 + rnd() * 0.4, r + 0.3 + rnd() * 0.4, 0.22, 0.08, -0.5, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 0.025; c.beginPath();
+    const x = col + rnd() * 0.4, y = r + 0.2 + rnd() * 0.6;
+    c.moveTo(x, y); c.lineTo(x + 0.25, y - 0.1); c.lineTo(x + 0.45, y + 0.08); c.lineTo(x + 0.7, y - 0.02); c.stroke();
+    rim('#8aa3b8', 0.08);
   }
+}
+
+// Raised rock plateau: buildable, +20% range for a tower placed on it.
+function drawHigh(c, col, r) {
+  c.fillStyle = 'rgba(60,30,15,0.35)'; rr(c, col + 0.06, r + 0.14, 0.9, 0.84, 0.12); c.fill();
+  c.fillStyle = '#d9a27a'; rr(c, col + 0.04, r + 0.04, 0.9, 0.82, 0.12); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.18)'; rr(c, col + 0.1, r + 0.08, 0.78, 0.3, 0.1); c.fill();
+  c.strokeStyle = '#8a5434'; c.lineWidth = 0.04; rr(c, col + 0.04, r + 0.04, 0.9, 0.82, 0.12); c.stroke();
+  c.fillStyle = 'rgba(138,84,52,0.7)'; // chevron marker
+  c.beginPath(); c.moveTo(col + 0.36, r + 0.56); c.lineTo(col + 0.49, r + 0.42); c.lineTo(col + 0.62, r + 0.56); c.lineTo(col + 0.56, r + 0.56); c.lineTo(col + 0.49, r + 0.49); c.lineTo(col + 0.42, r + 0.56); c.fill();
+}
+// Small decorative tree (forest maps). Purely cosmetic: the tile stays buildable.
+function drawTree(c, x, y, s) {
+  c.fillStyle = 'rgba(0,0,0,0.18)'; c.beginPath(); c.ellipse(x + 0.04, y + 0.1, s * 0.9, s * 0.35, 0, 0, TAU); c.fill();
+  c.fillStyle = '#6b4a2f'; c.fillRect(x - 0.025, y - 0.06, 0.05, 0.16);
+  c.fillStyle = '#2f6b34'; circle(c, x, y - 0.14, s); c.fill();
+  c.fillStyle = '#3f8a44'; circle(c, x - s * 0.3, y - 0.18, s * 0.6); c.fill();
 }
 
 // Airfield plane, nose along +x after rotating by heading. Evolves with level:
@@ -1294,11 +1379,20 @@ function renderBackground(c, map, path) {
       }
     }
   }
-  // blocked terrain
-  for (const k of path.blocked) {
-    const [col, r] = k.split(',').map(Number);
-    drawBlock(c, path.block, col, r, rnd, path.blocked);
+  // forest maps: decorative trees in tile corners (separate random stream so other maps look the same)
+  if (map.forest) {
+    const trnd = mulberry32(map.seed * 7 + 3);
+    for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) {
+      if (path.cells.has(col + ',' + r) || path.blocked.has(col + ',' + r) || trnd() > 0.35) continue;
+      drawTree(c, col + (trnd() < 0.5 ? 0.2 : 0.8), r + 0.3 + trnd() * 0.15, 0.13 + trnd() * 0.05);
+    }
   }
+  // blocked terrain and high ground
+  for (const [k, kind] of path.blocked) {
+    const [col, r] = k.split(',').map(Number);
+    drawBlock(c, kind, col, r, rnd, path.blocked);
+  }
+  for (const k of path.high) { const [col, r] = k.split(',').map(Number); drawHigh(c, col, r); }
   // roads (all layers of every road first so merging roads join cleanly)
   c.lineJoin = 'round'; c.lineCap = 'round';
   const trace = route => { c.beginPath(); route.pts.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); };
@@ -1307,6 +1401,14 @@ function renderBackground(c, map, path) {
   for (const k of path.cells) {
     const [col, r] = k.split(',').map(Number);
     if (rnd() < 0.6) { c.fillStyle = th.peb; c.globalAlpha = 0.45; circle(c, col + 0.2 + rnd() * 0.6, r + 0.2 + rnd() * 0.6, 0.035); c.fill(); c.globalAlpha = 1; }
+  }
+  // icy road: glassy blue sheen with white streaks
+  for (const n of path.slick) {
+    const col = Math.floor(n / 32), r = n % 32;
+    const horiz = path.cells.has((col - 1) + ',' + r) && path.cells.has((col + 1) + ',' + r);
+    c.fillStyle = 'rgba(190,230,255,0.8)'; if (horiz) c.fillRect(col, r + 0.13, 1.01, 0.74); else c.fillRect(col + 0.13, r, 0.74, 1.01);
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 0.03; c.beginPath();
+    c.moveTo(col + 0.3, r + 0.2); c.lineTo(col + 0.45, r + 0.45); c.moveTo(col + 0.55, r + 0.55); c.lineTo(col + 0.72, r + 0.85); c.stroke();
   }
   // a portal at every entrance
   for (const route of path.routes) {
@@ -1516,9 +1618,8 @@ function render() {
   const time = G.time;
 
   // glowing lava
-  if (PATH.block === 'lava') {
-    for (const k of PATH.blocked) {
-      const [c, r] = k.split(',').map(Number);
+  if (PATH.lava) {
+    for (const [c, r] of PATH.lava) {
       ctx.fillStyle = `rgba(255,150,40,${0.1 + 0.1 * Math.sin(time * 2 + c * 1.3 + r * 0.7)})`;
       ctx.fillRect(c, r, 1.01, 1.01);
     }
@@ -1617,7 +1718,7 @@ function render() {
     const [hc, hr] = G.hover;
     if (inBounds(hc, hr)) {
       const ok = canBuild(hc, hr) && G.gold >= TOWERS[G.build].cost;
-      rangeCircle(hc + 0.5, hr + 0.5, TOWERS[G.build].range * boostMul(G.build, 'rng'), ok);
+      rangeCircle(hc + 0.5, hr + 0.5, TOWERS[G.build].range * boostMul(G.build, 'rng') * (PATH.high.has(hc + ',' + hr) ? HIGH_RANGE : 1), ok);
       ctx.globalAlpha = 0.7; drawTower(ctx, G.build, 1, -Math.PI / 2, hc + 0.5, hr + 0.5, time); ctx.globalAlpha = 1;
     }
   }
@@ -1722,12 +1823,13 @@ function updateUI() {
     if (st.splash && s.type === 'cannon') extra = ' · Splash';
     if (st.slow) extra = ` · Slow ${Math.round(st.slow * 100)}%`;
     if (st.chain) extra = ` · Chains ${st.chain}`;
-    if (st.pierce) extra = ' · Pierces armor';
+    if (st.pierce) extra = ` · Ignores ${Math.round(st.pierce * 100)}% armor`;
     if (st.beam) extra = ` · Pierces ${st.beam} foes`;
     if (s.type === 'acid') extra = st.puddle ? ' · Acid puddles' : ' · Puddles at Lv 2';
     if (s.type === 'airfield') extra = ` · ${['Biplane', 'Fighter', 'Jet', 'Missile jet'][s.level - 1]}`;
     if (s.type === 'minigun') extra = ` · Fires ${st.burst.toFixed(1)}s, cools ${st.cooldown.toFixed(1)}s`;
     for (const p in PERKS[s.type] || {}) if (hasPerk(s.type, p)) extra += ' · ⭐ ' + PERKS[s.type][p].name;
+    if (s.high) extra += ' · ⛰ High ground';
     $('infoStats').textContent = `DMG ${Math.round(st.dmg)} · RNG ${st.range.toFixed(1)} · ${st.rate.toFixed(2)}/s${extra} · Kills ${s.kills}`;
     if ($('infoIcon')._k !== s.type + s.level) { iconCanvas($('infoIcon'), s.type, s.level); $('infoIcon')._k = s.type + s.level; }
     $('btnTarget').textContent = '🎯 ' + TARGETS[s.target];
