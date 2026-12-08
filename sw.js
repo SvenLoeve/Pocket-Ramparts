@@ -1,7 +1,7 @@
 // Offline support: cache everything on install, serve from cache first,
 // refresh the cache in the background so updates show up on the next launch.
 // Bump CACHE when you change files to force a clean refresh.
-const CACHE = 'ramparts-v13';
+const CACHE = 'ramparts-v14';
 const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

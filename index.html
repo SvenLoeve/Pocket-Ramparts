@@ -344,12 +344,18 @@ const BOOSTS = {
   dmg: { name: 'Damage',    per: 0.10, max: 5, cost: n => n,     label: '+10% per rank' },
   rng: { name: 'Range',     per: 0.05, max: 3, cost: n => n,     label: '+5% per rank' },
   spd: { name: 'Fire rate', per: 0.08, max: 3, cost: n => n + 1, label: '+8% per rank' },
+  heat: { name: 'Heat capacity', per: 0.15, max: 3, cost: n => n + 1, label: '+15% firing time per rank' },
+  cool: { name: 'Cooling',       per: 0.15, max: 3, cost: n => n + 1, label: 'Cools down 15% faster per rank' },
 };
 const GLOBALS = {
   gold:  { name: 'Starting points', per: 25, max: 4, cost: n => n + 1, label: '+25 points per rank' },
   lives: { name: 'Extra health',    per: 2,  max: 3, cost: n => n + 1, label: '+2 health per rank' },
 };
 const boostMul = (type, k) => 1 + BOOSTS[k].per * meta.boost[type][k];
+// Which Workshop boosts each tower offers (default: damage, range, fire rate).
+const TOWER_BOOSTS = { minigun: ['dmg', 'heat', 'cool'] };
+const boostsFor = type => TOWER_BOOSTS[type] || ['dmg', 'rng', 'spd'];
+const freshBoost = () => ({ dmg: 0, rng: 0, spd: 0, heat: 0, cool: 0 });
 
 function stats(t) {
   const b = TOWERS[t.type], l = t.level - 1;
@@ -365,8 +371,8 @@ function stats(t) {
     beam: b.beam ? b.beam + l : 0,                     // laser: enemies pierced per shot
     puddle: t.type === 'acid' && t.level >= 2,          // acid: leaves puddles from Lv 2
     missile: t.type === 'airfield' && t.level >= 4,     // airfield: jet fires missiles at Lv 4
-    burst: b.burst ? b.burst + 0.35 * l : 0,             // minigun: seconds of firing before it overheats
-    cooldown: b.cooldown ? b.cooldown - 0.6 * l : 0,     // minigun: seconds to cool down after overheating
+    burst: b.burst ? (b.burst + 0.35 * l) * boostMul(t.type, 'heat') : 0,        // minigun: seconds of firing before it overheats
+    cooldown: b.cooldown ? (b.cooldown - 0.6 * l) / boostMul(t.type, 'cool') : 0, // minigun: seconds to cool down after overheating
     explosive: t.type === 'minigun' && hasPerk('minigun', 'explosive'), // minigun: explosive bullets (Workshop perk)
     freeze: t.type === 'frost' && hasPerk('frost', 'freeze'),             // frost: hits freeze enemies solid (Workshop perk)
     volley: t.type === 'archer' && hasPerk('archer', 'volley'),
@@ -452,7 +458,12 @@ const META_KEY = 'pr_meta_v1';
 const meta = Object.assign({ crowns: 0, levels: {}, boost: {}, perks: {}, gold: 0, lives: 0, wins: {} }, store.get(META_KEY, {}));
 for (const k of TOWER_KEYS) {
   if (!meta.levels[k]) meta.levels[k] = 1;
-  meta.boost[k] = Object.assign({ dmg: 0, rng: 0, spd: 0 }, meta.boost[k]);
+  meta.boost[k] = Object.assign(freshBoost(), meta.boost[k]);
+  // refund ranks of boosts this tower no longer offers (e.g. Minigun range / fire rate)
+  for (const b in BOOSTS) if (!boostsFor(k).includes(b)) {
+    for (let n = 1; n <= meta.boost[k][b]; n++) meta.crowns += BOOSTS[b].cost(n);
+    meta.boost[k][b] = 0;
+  }
 }
 if (!meta.towers) { // migration: towers already invested in before tower locks existed stay unlocked for free
   meta.towers = {};
@@ -1900,7 +1911,7 @@ function renderWorkshop() {
       else h += `<button class="buy lock" disabled>Lv ${L} 🔒</button>`;
     }
     h += '</div></div>';
-    for (const b in BOOSTS) {
+    for (const b of boostsFor(k)) {
       const B = BOOSTS[b], r = meta.boost[k][b];
       h += `<div class="wsRow"><div class="lbl">${B.name}<i>${B.label}</i></div>${pips(r, B.max)}${btn('b', k + '.' + b, r, B.max, B.cost)}</div>`;
     }
@@ -1945,7 +1956,7 @@ $('btnRespec').addEventListener('click', () => {
   askConfirm('Refund all upgrades?', `You get all ${spent} 👑 back to spend again.`, () => {
     meta.crowns += spent;
     for (const k of TOWER_KEYS) {
-      meta.levels[k] = 1; meta.boost[k] = { dmg: 0, rng: 0, spd: 0 };
+      meta.levels[k] = 1; meta.boost[k] = freshBoost();
       if (meta.towers[k] === true) delete meta.towers[k]; // bought unlocks are refunded; free ones stay
     }
     meta.gold = 0; meta.lives = 0; meta.perks = {};
@@ -1961,7 +1972,7 @@ $('btnReset').addEventListener('click', () => askConfirm('Reset all progress?',
   'Crowns, Workshop upgrades, unlocked towers, cleared stages, best waves and your saved run are all erased. This can\'t be undone.', () => {
     Object.assign(meta, { crowns: 0, gold: 0, lives: 0, wins: {}, towers: {}, perks: {} });
     for (const k of TOWER_KEYS) {
-      meta.levels[k] = 1; meta.boost[k] = { dmg: 0, rng: 0, spd: 0 };
+      meta.levels[k] = 1; meta.boost[k] = freshBoost();
       if (!TOWER_UNLOCK[k]) meta.towers[k] = 'free';
     }
     saveMeta();
