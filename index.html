@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <title>Pocket Ramparts</title>
-<meta name="claude:search" content="A casual 2D tower defense game for phones. Build archer, machine gun, cannon, laser, frost, acid, tesla, sniper, airfield and minigun towers along winding roads, upgrade them, and hold back endless waves of cartoon blobs and bosses. Sixteen maps across meadow, canyon, frost and volcano worlds with ponds, cacti, snowdrifts, frozen lakes and lava, raised plateaus that boost range and icy roads that speed enemies up; every volcano map has two entrances. Roguelite meta progression: winning earns crowns to unlock towers and permanent boosts in a workshop.">
+<meta name="claude:search" content="A casual 2D tower defense game for phones. Build archer, machine gun, cannon, laser, frost, acid, tesla, sniper, airfield and minigun towers along winding roads, upgrade them, and hold back endless waves of cartoon blobs and bosses. Twenty-four maps in meadow, canyon, frost and volcano tabs, with ponds, cacti, snowdrifts, frozen lakes and lava, raised plateaus that boost range, icy roads that speed enemies up and tunnels that hide them; every volcano map has two entrances. Roguelite meta progression: winning earns crowns to unlock towers and permanent boosts in a workshop.">
 
 <style>
 :root{--bg:#16221a;--panel:#1f3026;--panel2:#2b4334;--panel3:#36533f;--text:#eef3e6;--muted:#a3b8a6;--accent:#f2c14e;--danger:#e5604d;--ok:#6cc56f;--blue:#7fc8f0}
@@ -39,6 +39,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 .cathead{display:flex;align-items:baseline;justify-content:space-between;margin:8px 2px -2px;font-weight:900;font-size:15px}
 .cathead span{font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--panel3)}
 .cathead span.t-Easy{color:var(--ok)}.cathead span.t-Medium{color:var(--accent)}.cathead span.t-Hard{color:var(--danger)}
+.cattabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 4px}
+.cattab{background:var(--panel2);border:0;border-radius:12px;padding:8px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;border:2px solid transparent}
+.cattab b{font-size:14px;font-weight:900}
+.cattab small{font-size:11px;font-weight:800}
+.cattab i{font-style:normal;font-size:10.5px;color:var(--muted)}
+.cattab.on{background:var(--panel3);border-color:var(--accent)}
+.cattab .t-Easy{color:var(--ok)}.cattab .t-Medium{color:var(--accent)}.cattab .t-Hard{color:var(--danger)}
 .tbtn:active{transform:scale(.95)}
 .tbtn canvas{width:40px;height:40px}
 .tbtn .nm{font-size:10.5px;font-weight:700}
@@ -161,6 +168,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <p class="sub">A tiny tower defense</p>
     <div class="menuBar"><span class="crowns" id="menuCrowns">👑 0</span><button id="btnWorkshop" class="ctl">🔨 Workshop</button></div>
     <button id="btnContinue" class="primary wide hidden">Continue</button>
+    <div class="cattabs" id="catTabs"></div>
     <div class="maps" id="maps"></div>
     <div class="row2">
       <button id="btnSoundMenu" class="ctl">Sound: On</button>
@@ -174,6 +182,7 @@ button{font:inherit;color:inherit;cursor:pointer}
         <li><b>Archer</b> fast · <b>Machine Gun</b> rapid fire · <b>Cannon</b> splash · <b>Laser</b> pierces a line · <b>Frost</b> slows · <b>Acid</b> damage over time · <b>Tesla</b> chains · <b>Sniper</b> ignores most armor · <b>Airfield</b> a circling plane · <b>Minigun</b> huge bursts, then cools down.</li>
         <li>Ponds, boulders, cacti, ice, snowdrifts and lava can't be built on. Towers on a raised ⛰ plateau get +20% range; enemies slide 20% faster over icy road.</li>
         <li>Volcano maps have two entrances: every enemy comes down both roads, each worth half the points.</li>
+        <li>Some roads run through tunnels: enemies inside can't be seen or hit until they come out.</li>
         <li>5 seconds into a wave you can call the next one early for bonus points, handy when you're short on points.</li>
         <li>Every 5th wave brings a boss. Win Easy to unlock Medium and Endless, win Medium to unlock Hard.</li>
         <li>Wins earn 👑 crowns (double on a first clear). Losses still pay 1 👑 per 5 waves cleared.</li>
@@ -275,6 +284,12 @@ const MAPS = [
   { id: 'foxglove', cat: 'meadow', name: 'Foxglove Forest', desc: 'An uneven trail through the woods. Not every spot is equal.', seed: 41, gold: 160,
     paths: [[[9,1],[2,1],[2,3],[6,3],[6,6],[1,6],[1,8],[4,8],[4,10],[7,10],[7,12],[3,12]]],
     block: [[0,11],[0,12],[8,7],[8,8]], forest: true },
+  { id: 'snail', cat: 'meadow', name: 'Snail Shell', desc: 'A spiral shell winding in to a castle at its heart.', seed: 131, gold: 160,
+    paths: [[[1,-1],[1,12],[7,12],[7,1],[3,1],[3,10],[5,10],[5,3]]],
+    block: [[8,5],[8,6],[0,13]] },
+  { id: 'hops', cat: 'meadow', name: 'Bunny Hops', desc: 'A staircase of short hops. Every corner is a good spot.', seed: 137, gold: 160,
+    paths: [[[-1,0],[1,0],[1,2],[3,2],[3,4],[5,4],[5,6],[7,6],[7,8],[5,8],[5,10],[3,10],[3,12],[1,12]]],
+    block: [[8,1],[8,2],[0,6],[0,7]], forest: true },
   { id: 'canyon', cat: 'canyon', name: 'Red Canyon', desc: 'Three long sweeps past cactus patches. High rocks give extra range.', seed: 23, gold: 170,
     paths: [[[-1,1],[7,1],[7,5],[1,5],[1,9],[7,9],[7,12],[2,12]]],
     block: [[3,3,'cactus'],[0,7,'cactus'],[5,7,'cactus'],[4,11,'cactus'],[8,11,'cactus'],[0,2],[0,3],[8,3]], high: [[5,3],[3,7]] },
@@ -287,6 +302,12 @@ const MAPS = [
   { id: 'rattlesnake', cat: 'canyon', name: 'Rattlesnake Pass', desc: 'One long hairpin through a cactus field. Find the few good spots.', seed: 79, gold: 180,
     paths: [[[2,-1],[2,11],[6,11],[6,1]]],
     block: [[4,1,'cactus'],[3,3,'cactus'],[5,3,'cactus'],[4,4,'cactus'],[3,6,'cactus'],[5,6,'cactus'],[4,8,'cactus'],[3,9,'cactus'],[5,10,'cactus'],[0,3,'cactus'],[1,6,'cactus'],[0,9,'cactus'],[8,4,'cactus'],[7,7,'cactus'],[8,10,'cactus'],[0,12],[1,12],[7,13]], high: [[4,6]] },
+  { id: 'mine', cat: 'canyon', name: 'Old Mine', desc: 'The road dives through an old mine shaft. Nothing can hit what it can\'t see.', seed: 149, gold: 170,
+    paths: [[[-1,1],[7,1],[7,7],[1,7],[1,12],[7,12]]],
+    block: [[2,6],[3,6],[4,6],[5,6],[2,8],[3,8],[4,8],[5,8],[0,3,'cactus'],[8,9,'cactus'],[5,10,'cactus'],[3,13,'cactus'],[4,3,'cactus']], high: [[3,10],[2,3]], tunnel: [[2,7],[3,7],[4,7],[5,7]] },
+  { id: 'perch', cat: 'canyon', name: 'Eagle\'s Perch', desc: 'A great rocky perch in the middle. Its towers see far, but the road keeps its distance.', seed: 157, gold: 170,
+    paths: [[[8,-1],[8,2],[1,2],[1,10],[7,10],[7,12]]],
+    block: [[6,4,'cactus'],[2,7,'cactus'],[6,8,'cactus'],[0,12,'cactus'],[4,12,'cactus'],[0,0],[1,0],[8,6],[8,7]], high: [[3,5],[4,5],[5,5],[3,6],[4,6],[5,6]] },
   { id: 'spiral', cat: 'frost', name: 'Frost Spiral', desc: 'One wide lap around a field of ice crystals.', seed: 37, gold: 150,
     paths: [[[8,-1],[8,12],[1,12],[1,2],[5,2]]],
     block: [[3,4],[4,4],[6,5],[2,7],[3,7],[4,7],[5,9],[6,9],[3,11],[4,11],[7,1],[0,6],[0,7]] },
@@ -299,6 +320,12 @@ const MAPS = [
   { id: 'lake', cat: 'frost', name: 'Frozen Lake', desc: 'The road crosses a frozen lake, where enemies slide faster.', seed: 59, gold: 180,
     paths: [[[-1,1],[6,1],[6,11],[1,11]]],
     block: [[3,4,'lake'],[4,4,'lake'],[5,4,'lake'],[7,4,'lake'],[8,4,'lake'],[3,5,'lake'],[4,5,'lake'],[5,5,'lake'],[7,5,'lake'],[8,5,'lake'],[3,6,'lake'],[4,6,'lake'],[5,6,'lake'],[7,6,'lake'],[8,6,'lake'],[3,7,'lake'],[4,7,'lake'],[5,7,'lake'],[7,7,'lake'],[8,7,'lake'],[3,8,'lake'],[4,8,'lake'],[5,8,'lake'],[7,8,'lake'],[8,8,'lake'],[0,4],[1,7]], slick: [[6,4],[6,5],[6,6],[6,7],[6,8]] },
+  { id: 'river', cat: 'frost', name: 'Frozen River', desc: 'The road runs down a frozen river. Enemies slide fast on the ice.', seed: 163, gold: 190,
+    paths: [[[1,-1],[1,5],[6,5],[6,10],[2,10],[2,12]]],
+    block: [[0,0,'lake'],[0,1,'lake'],[0,2,'lake'],[0,3,'lake'],[0,4,'lake'],[7,6,'lake'],[7,7,'lake'],[7,8,'lake'],[7,9,'lake'],[3,2,'drift'],[6,1,'drift'],[8,3,'drift'],[4,7,'drift'],[0,8,'drift'],[4,12,'drift'],[7,12,'drift'],[8,0,'drift']], slick: [[1,0],[1,1],[1,2],[1,3],[1,4],[6,6],[6,7],[6,8],[6,9]] },
+  { id: 'shatter', cat: 'frost', name: 'Shattered Ice', desc: 'Long straights over ice cracked into little islands.', seed: 173, gold: 180,
+    paths: [[[-1,1],[7,1],[7,7],[1,7],[1,12]]],
+    block: [[2,3,'lake'],[3,4,'lake'],[4,5,'lake'],[5,4,'lake'],[8,4,'lake'],[8,5,'lake'],[3,9,'lake'],[4,10,'lake'],[5,11,'lake'],[6,10,'lake'],[8,10,'lake'],[0,9,'lake'],[0,10,'lake'],[5,3],[3,11],[4,13,'drift']] },
   { id: 'calderas', cat: 'volcano', name: 'Twin Calderas', desc: 'Two entrances merge halfway into one road.', seed: 83, gold: 180,
     paths: [[[1,-1],[1,6],[4,6],[4,9],[7,9],[7,12],[1,12]], [[7,-1],[7,3],[4,3],[4,6],[4,9],[7,9],[7,12],[1,12]]],
     block: [[3,0],[4,0],[3,1],[4,1],[6,6],[7,6],[2,10],[3,10],[0,9]] },
@@ -311,6 +338,12 @@ const MAPS = [
   { id: 'crossfire', cat: 'volcano', name: 'Cinder Crossfire', desc: 'Roads from the top and the bottom meet at a castle in the middle.', seed: 113, gold: 200,
     paths: [[[1,-1],[1,3],[7,3],[7,6],[4,6],[4,7]], [[7,14],[7,10],[1,10],[1,7],[4,7]]],
     block: [[0,6],[1,6],[2,6],[6,7],[7,7],[8,7],[0,0],[8,13]] },
+  { id: 'cross', cat: 'volcano', name: 'Obsidian Cross', desc: 'Two roads cross once on their way to the castle. Guard the crossing.', seed: 181, gold: 200,
+    paths: [[[-1,3],[6,3],[6,12],[4,12]], [[9,7],[2,7],[2,12],[4,12]]],
+    block: [[0,5],[1,5],[3,9],[4,9],[4,10],[8,10],[8,11],[0,0],[1,0],[8,1]] },
+  { id: 'burrow', cat: 'volcano', name: 'Ember Burrow', desc: 'One road burrows under the rock. Strike it when it surfaces.', seed: 191, gold: 200,
+    paths: [[[1,-1],[1,8],[3,8],[3,12],[4,12]], [[7,-1],[7,10],[5,10],[5,12],[4,12]]],
+    block: [[4,1],[4,2],[4,3],[4,5],[4,6],[4,7],[6,3,'rock'],[6,4,'rock'],[6,5,'rock'],[6,6,'rock'],[6,7,'rock'],[8,3,'rock'],[8,4,'rock'],[8,5,'rock'],[8,6,'rock'],[8,7,'rock']], tunnel: [[7,3],[7,4],[7,5],[7,6],[7,7]] },
 ];
 for (const m of MAPS) m.theme = THEMES[m.cat];
 const OLD_MAP_ORDER = ['meadow', 'canyon', 'spiral']; // map order of saves from before map ids were stored
@@ -464,12 +497,13 @@ function buildPath(map) {
   const blocked = new Map((map.block || []).map(([x, y, kind]) => [x + ',' + y, kind || CATS[map.cat].block]));
   const high = new Set((map.high || []).map(([x, y]) => x + ',' + y));   // high ground: +20% tower range
   const slick = new Set((map.slick || []).map(([x, y]) => x * 32 + y));  // icy road: enemies 20% faster
+  const tunnel = new Set((map.tunnel || []).map(([x, y]) => x * 32 + y)); // covered road: enemies inside are hidden
   // PERF: open[row * COLS + col] = 1 where terrain allows building (no road, no block); avoids string keys in canBuild
   const open = new Uint8Array(COLS * ROWS);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) open[r * COLS + c] = cells.has(c + ',' + r) || blocked.has(c + ',' + r) ? 0 : 1;
   const r0 = routes[0];
   const lava = [...blocked].filter(([, k]) => k === 'lava').map(([key]) => key.split(',').map(Number));
-  return { routes, cells, blocked, open, high, slick, lava: lava.length ? lava : null, last: r0.order[r0.order.length - 1] };
+  return { routes, cells, blocked, open, high, slick, tunnel, lava: lava.length ? lava : null, last: r0.order[r0.order.length - 1] };
 }
 const HIGH_RANGE = 1.2, SLICK_SPEED = 1.2;
 const onSlick = e => PATH.slick.size > 0 && PATH.slick.has(Math.floor(e.x) * 32 + Math.floor(e.y));
@@ -890,6 +924,7 @@ function placeEnemy(e) {
   const s = S[i], t = Math.max(0, Math.min(s.len, e.d - s.start));
   const px = s.a.x + s.dx * t, py = s.a.y + s.dy * t;
   e.x = px - s.dy * e.off; e.y = py + s.dx * e.off; e.dx = s.dx; e.dy = s.dy;
+  e.hidden = PATH.tunnel.size > 0 && PATH.tunnel.has(Math.floor(px) * 32 + Math.floor(py)); // in a tunnel: untargetable
 }
 const curSpeed = e => e.frozen > 0 || e.stun > 0 ? 0 : e.speed * (e.slowT > 0 ? 1 - e.slowAmt : 1) * (onSlick(e) ? SLICK_SPEED : 1);
 
@@ -936,7 +971,7 @@ function applyAcid(e, dps, dur, src) {
 function findTarget(t, range, ox = t.x, oy = t.y, exclude = null) {
   let bestE = null, bv = -Infinity; const r2 = range * range;
   for (const e of G.enemies) {
-    if (e.dead || e === exclude) continue;
+    if (e.dead || e.hidden || e === exclude) continue;
     const dx = e.x - ox, dy = e.y - oy, d2 = dx * dx + dy * dy;
     if (d2 > r2) continue;
     let v;
@@ -969,7 +1004,7 @@ function fire(t, s, tgt) {
       // beam along the aim line; hits the first s.beam enemies on it
       const len = s.range + 0.3, dx = Math.cos(t.ang), dy = Math.sin(t.ang), hits = [];
       for (const e of G.enemies) {
-        if (e.dead) continue;
+        if (e.dead || e.hidden) continue;
         const rx = e.x - mx, ry = e.y - my, along = rx * dx + ry * dy;
         if (along < -e.r || along > len) continue;
         if (Math.abs(rx * dy - ry * dx) <= e.r + 0.12) hits.push([along, e]);
@@ -991,7 +1026,7 @@ function fire(t, s, tgt) {
       // spray cone: refresh acid on everything in it, plus a little direct damage
       const cone = 0.5;
       for (const e of G.enemies) {
-        if (e.dead) continue;
+        if (e.dead || e.hidden) continue;
         const ex = e.x - t.x, ey = e.y - t.y, d = Math.hypot(ex, ey);
         if (d > s.range + e.r) continue;
         let da = Math.atan2(ey, ex) - t.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -1029,7 +1064,7 @@ function fire(t, s, tgt) {
         const jump = s.supercharge ? 2.4 : 1.6; // Supercharge perk: longer jumps
         let nb = null, nd = jump * jump;
         for (const e of G.enemies) {
-          if (e.dead || hit.includes(e)) continue;
+          if (e.dead || e.hidden || hit.includes(e)) continue;
           const d2 = (e.x - cur.x) ** 2 + (e.y - cur.y) ** 2;
           if (d2 < nd) { nd = d2; nb = e; }
         }
@@ -1051,7 +1086,7 @@ function fire(t, s, tgt) {
         // explosive rounds: 40% of the bullet's damage to everything else nearby
         const r2 = s.blast * s.blast;
         for (const e of G.enemies) {
-          if (e === tgt || e.dead) continue;
+          if (e === tgt || e.dead || e.hidden) continue;
           if ((e.x - tgt.x) ** 2 + (e.y - tgt.y) ** 2 <= r2 + e.r * e.r) damage(e, s.dmg * 0.4, false, t, false);
         }
         if (t.shots % 2) G.fx.push({ kind: 'ring', x: tgt.x + spread, y: tgt.y + spread, r: s.blast, life: 0.14, max: 0.14, color: '#ffb35c' });
@@ -1081,11 +1116,11 @@ function fire(t, s, tgt) {
 
 function impact(p) {
   if (p.kind === 'arrow') {
-    if (p.tgt && !p.tgt.dead) damage(p.tgt, p.dmg, false, p.src);
+    if (p.tgt && !p.tgt.dead && !p.tgt.hidden) damage(p.tgt, p.dmg, false, p.src);
   } else {
     const r2 = p.splash * p.splash;
     for (const e of G.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.hidden) continue;
       if ((e.x - p.tx) ** 2 + (e.y - p.ty) ** 2 <= r2 + e.r * e.r) {
         if (p.kind === 'shard') { applySlow(e, p.slow, p.slowDur); if (p.freeze) applyFreeze(e); }
         if (p.shock) applyStun(e);
@@ -1134,7 +1169,7 @@ function banner(text) {
 // its target died or left range, or every 6th tick (so aim still follows the best target).
 function acquire(t, range, cd) {
   const e = t.tgt;
-  if (cd > 0 && e && !e.dead && G.tick - t.tgtTick < 6) {
+  if (cd > 0 && e && !e.dead && !e.hidden && G.tick - t.tgtTick < 6) {
     const dx = e.x - t.x, dy = e.y - t.y;
     if (dx * dx + dy * dy <= range * range) return e;
   }
@@ -1258,7 +1293,7 @@ function update(dt) {
   for (const p of G.puddles) {
     p.life -= dt;
     for (const e of G.enemies) {
-      if (!e.dead && (e.x - p.x) ** 2 + (e.y - p.y) ** 2 <= (p.r + e.r * 0.5) ** 2) applyAcid(e, p.dps, 1, p.src);
+      if (!e.dead && !e.hidden && (e.x - p.x) ** 2 + (e.y - p.y) ** 2 <= (p.r + e.r * 0.5) ** 2) applyAcid(e, p.dps, 1, p.src);
     }
   }
   compact(G.puddles, liveF);
@@ -1502,6 +1537,23 @@ function renderBackground(c, map, path) {
     c.fillStyle = 'rgba(190,230,255,0.8)'; if (horiz) c.fillRect(col, r + 0.13, 1.01, 0.74); else c.fillRect(col + 0.13, r, 0.74, 1.01);
     c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 0.03; c.beginPath();
     c.moveTo(col + 0.3, r + 0.2); c.lineTo(col + 0.45, r + 0.45); c.moveTo(col + 0.55, r + 0.55); c.lineTo(col + 0.72, r + 0.85); c.stroke();
+  }
+  // tunnels: a rock roof over the road, with a dark arched mouth wherever the road goes in or out
+  if (path.tunnel.size) {
+    const roof = { volcano: ['#3a2b28', '#4d3a35'], frost: ['#b8cad8', '#d5e1ea'] }[map.cat] || ['#8a5a3c', '#a5714e'];
+    const isT = (x, y) => path.tunnel.has(x * 32 + y), isRoad = (x, y) => path.cells.has(x + ',' + y);
+    for (const n of path.tunnel) {
+      const col = Math.floor(n / 32), r = n % 32;
+      c.fillStyle = roof[0]; c.fillRect(col, r, 1.01, 1.01);
+      c.fillStyle = roof[1];
+      for (let i = 0; i < 3; i++) { c.beginPath(); c.ellipse(col + 0.2 + rnd() * 0.6, r + 0.2 + rnd() * 0.6, 0.16, 0.1, rnd() * 3, 0, TAU); c.fill(); }
+      c.fillStyle = '#140d0a';
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!isRoad(col + dx, r + dy) || isT(col + dx, r + dy)) continue;
+        const mx = col + 0.5 + dx * 0.5, my = r + 0.5 + dy * 0.5; // mouth on the edge facing the open road
+        c.beginPath(); c.ellipse(mx, my, dy ? 0.34 : 0.16, dy ? 0.16 : 0.34, 0, 0, TAU); c.fill();
+      }
+    }
   }
   // a portal at every entrance
   for (const route of path.routes) {
@@ -1759,7 +1811,7 @@ function render() {
     while (j >= 0 && enemies[j].y > e.y) { enemies[j + 1] = enemies[j]; j--; }
     enemies[j + 1] = e;
   }
-  for (const e of enemies) drawEnemy(ctx, e, time);
+  for (const e of enemies) if (!e.hidden) drawEnemy(ctx, e, time);
 
   // minigun heat bars (red while cooling down after an overheat)
   for (const t of towers) {
@@ -2095,14 +2147,17 @@ function showMenu() {
     cont.classList.remove('hidden');
   } else cont.classList.add('hidden');
   $('menuCrowns').textContent = '👑 ' + meta.crowns;
+  // category tabs: name, tier and how many of its stages (Easy/Medium/Hard per map) are won
+  const menuCat = CATS[settings.menuCat] ? settings.menuCat : 'meadow';
+  $('catTabs').innerHTML = Object.keys(CATS).map(k => {
+    const cat = CATS[k], maps = MAPS.filter(m => m.cat === k);
+    const won = maps.reduce((n, m) => n + DIFFS.filter(d => d.waves && meta.wins[stageKey(m, d)]).length, 0);
+    const total = maps.length * DIFFS.filter(d => d.waves).length;
+    return `<button class="cattab${k === menuCat ? ' on' : ''}" data-cat="${k}"><b>${cat.name}</b><small class="t-${cat.tier}">${cat.tier}</small><i>✓ ${won}/${total}</i></button>`;
+  }).join('');
   const list = $('maps'); list.innerHTML = '';
   MAPS.forEach((m, i) => {
-    if (i === 0 || MAPS[i - 1].cat !== m.cat) {
-      const cat = CATS[m.cat], head = document.createElement('div');
-      head.className = 'cathead';
-      head.innerHTML = `${cat.name}<span class="t-${cat.tier}">${cat.tier}</span>`;
-      list.appendChild(head);
-    }
+    if (m.cat !== menuCat) return;
     const card = document.createElement('div');
     card.className = 'mapcard';
     const chips = DIFFS.map((d, di) => {
@@ -2132,6 +2187,11 @@ function showMenu() {
   soundLabel();
 }
 const snapDiff = snap => (snap.diffIdx === undefined ? 3 : snap.diffIdx); // pre-difficulty saves were endless
+$('catTabs').addEventListener('click', ev => {
+  const b = ev.target.closest('.cattab'); if (!b || b.dataset.cat === settings.menuCat) return;
+  settings.menuCat = b.dataset.cat; saveSettings();
+  showMenu();
+});
 const previews = new Map();
 function mapPreview(m) {
   let cv = previews.get(m.id);
