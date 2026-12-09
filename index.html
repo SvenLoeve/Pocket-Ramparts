@@ -94,6 +94,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 #help ul{padding-left:18px;margin:6px 0}
 .crowns{font-weight:900;color:var(--accent);font-size:17px;white-space:nowrap}
 .menuBar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;background:var(--panel2);border-radius:14px;padding:6px 6px 6px 14px}
+#warp{position:fixed;inset:0;width:100%;height:100%;z-index:50;display:none;pointer-events:none}
+#warp.on{display:block;pointer-events:auto}
 .mapcard{display:flex;gap:12px;align-items:flex-start;background:var(--panel2);border-radius:14px;padding:10px}
 .mapcard canvas{width:54px;height:84px;border-radius:6px;flex:none}
 .mapcard .mi{flex:1;min-width:0}
@@ -244,6 +246,8 @@ button{font:inherit;color:inherit;cursor:pointer}
     </div>
   </div>
 </div>
+<!-- portal transition between the menu and a level (drawn only while it plays) -->
+<canvas id="warp"></canvas>
 
 <script>
 'use strict';
@@ -759,6 +763,13 @@ function sfx(k) {
       case 'clear': tone(523, 523, .1, 'triangle', .12); tone(659, 659, .1, 'triangle', .12, .1); tone(784, 784, .2, 'triangle', .12, .2); break;
       case 'lose': tone(300, 80, .8, 'sawtooth', .15); break;
       case 'error': tone(160, 140, .12, 'square', .05); break;
+      // level transitions
+      case 'warpIn': tone(140, 620, .55, 'sine', .07); tone(210, 930, .55, 'triangle', .025, .04); noise(.5, .02, 1200, .6); break;
+      case 'warpOut': tone(620, 150, .45, 'sine', .06); noise(.35, .015, 900, .6); break;
+      case 'road': tone(220, 440, 1.1, 'triangle', .03); break;
+      case 'ping': tone(880, 1320, .08, 'triangle', .05); break;
+      case 'firework': noise(.3, .06, 1500, .7); tone(900, 250, .15, 'sine', .03); break;
+      case 'crumble': noise(1, .09, 320, .8); tone(90, 35, .9, 'sawtooth', .06); break;
     }
   } catch (e) {}
 }
@@ -806,6 +817,12 @@ function newGame(mapIdx, diffIdx, snap) {
     }
   }
   if (settings.auto) G.autoTimer = NEXT_WAVE_DELAY;
+  // intro: the road draws itself, then arrows run to the castle. Starts below 0 while the portal is still collapsing.
+  if (!reduceMotion()) {
+    const end = ARROW_T0 + 3 * ARROW_GAP + Math.max(...PATH.routes.map(r => r.len / arrowSpeed(r))) + 0.45;
+    G.intro = { t: warp ? -WARP_OUT : -0.15, end, pinged: 0, road: false };
+  }
+  canvas.style.transform = '';
   hideOverlays();
   resize();
   save();
@@ -887,16 +904,18 @@ function victory() {
   const earned = G.diff.reward * (first ? 2 : 1);
   meta.crowns += earned; saveMeta();
   sfx('clear');
-  showEnd(true, `${G.map.name} · ${G.diff.name}: all ${G.diff.waves} waves held!`, earned, first ? '(first clear ×2)' : '');
+  const text = `${G.map.name} · ${G.diff.name}: all ${G.diff.waves} waves held!`;
+  startOutro(true, () => showEnd(true, text, earned, first ? '(first clear ×2)' : ''));
 }
 function gameOver() {
   endRun();
-  sfx('lose');
+  sfx('lose'); sfx('crumble');
   const earned = Math.floor(G.wave / CROWN_PER_WAVES);
   meta.crowns += earned; saveMeta();
   const b = best[stageKey(G.map, G.diff)] || 0;
   const of = G.diff.waves ? ` of ${G.diff.waves}` : '';
-  showEnd(false, `${G.map.name} · ${G.diff.name}: you cleared ${G.wave}${of} wave${G.wave === 1 ? '' : 's'}. Best: ${b}.`, earned, '');
+  const text = `${G.map.name} · ${G.diff.name}: you cleared ${G.wave}${of} wave${G.wave === 1 ? '' : 's'}. Best: ${b}.`;
+  startOutro(false, () => showEnd(false, text, earned, ''));
 }
 
 function spawn(type, w, route = 0) {
@@ -1338,7 +1357,7 @@ function update(dt) {
 // ============================================================
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
-const bgCanvas = document.createElement('canvas'), bgBase = document.createElement('canvas');
+const bgCanvas = document.createElement('canvas'), bgBase = document.createElement('canvas'), bgIntro = document.createElement('canvas');
 let CS = 40, DPR = 1;
 let drawOnce = true; // PERF: while paused / game over / in menus the board is drawn once, not every frame
 
@@ -1481,7 +1500,8 @@ function drawPlane(c, level, x, y, heading, time, scale = 1) {
   c.save(); c.translate(x, y); c.rotate(heading); c.scale(scale, scale); body(); c.restore();
 }
 
-function renderBackground(c, map, path) {
+// o.noRoad: terrain only (intro), o.noCastle: no castle (end animation)
+function renderBackground(c, map, path, o = {}) {
   const th = map.theme, rnd = mulberry32(map.seed);
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) {
     c.fillStyle = (col + r) % 2 ? th.g1 : th.g2;
@@ -1521,6 +1541,7 @@ function renderBackground(c, map, path) {
     drawBlock(c, kind, col, r, rnd, path.blocked);
   }
   for (const k of path.high) { const [col, r] = k.split(',').map(Number); drawHigh(c, col, r); }
+  if (o.noRoad) return; // intro layer: terrain only, the road is drawn live (drawRoadTrace)
   // roads (all layers of every road first so merging roads join cleanly)
   c.lineJoin = 'round'; c.lineCap = 'round';
   const trace = route => { c.beginPath(); route.pts.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); };
@@ -1555,16 +1576,17 @@ function renderBackground(c, map, path) {
       }
     }
   }
-  // a portal at every entrance
-  for (const route of path.routes) {
-    const px = route.first[0] + 0.5, py = route.first[1] + 0.5;
-    c.fillStyle = '#2a1840'; circle(c, px, py, 0.36); c.fill();
-    c.strokeStyle = '#a070e0'; c.lineWidth = 0.07; circle(c, px, py, 0.33); c.stroke();
-    c.strokeStyle = '#d6b8ff'; c.lineWidth = 0.04; c.beginPath(); c.arc(px, py, 0.2, 0, Math.PI * 1.3); c.stroke();
-  }
-  // castle
-  const [lx, ly] = path.last;
-  const cx = lx + 0.5, cy = ly + 0.5;
+  // a portal at every entrance, the castle at the end (left out while the victory / defeat animation draws it live)
+  for (const route of path.routes) drawPortal(c, route.first[0] + 0.5, route.first[1] + 0.5, 0);
+  if (!o.noCastle) drawCastle(c, path.last[0] + 0.5, path.last[1] + 0.5);
+}
+function drawPortal(c, px, py, spin) {
+  c.fillStyle = '#2a1840'; circle(c, px, py, 0.36); c.fill();
+  c.strokeStyle = '#a070e0'; c.lineWidth = 0.07; circle(c, px, py, 0.33); c.stroke();
+  c.strokeStyle = '#d6b8ff'; c.lineWidth = 0.04; c.beginPath(); c.arc(px, py, 0.2, spin, spin + Math.PI * 1.3); c.stroke();
+}
+// wave: flag phase in radians for a waving flag (victory); omitted = the still flag of the background
+function drawCastle(c, cx, cy, wave) {
   c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(cx, cy + 0.36, 0.42, 0.12, 0, 0, TAU); c.fill();
   c.fillStyle = '#8f8f9c'; c.fillRect(cx - 0.36, cy - 0.15, 0.72, 0.5);
   c.fillStyle = '#a9a9b6';
@@ -1572,9 +1594,15 @@ function renderBackground(c, map, path) {
   c.fillStyle = '#9a9aa7'; c.fillRect(cx - 0.12, cy - 0.42, 0.24, 0.3);
   c.fillStyle = '#4a3326'; rr(c, cx - 0.1, cy + 0.08, 0.2, 0.27, 0.08); c.fill();
   c.strokeStyle = '#3a3a44'; c.lineWidth = 0.03; c.beginPath(); c.moveTo(cx, cy - 0.42); c.lineTo(cx, cy - 0.7); c.stroke();
-  c.fillStyle = '#e5604d'; c.beginPath(); c.moveTo(cx, cy - 0.7); c.lineTo(cx + 0.24, cy - 0.62); c.lineTo(cx, cy - 0.54); c.fill();
+  c.fillStyle = '#e5604d'; c.beginPath(); c.moveTo(cx, cy - 0.7);
+  if (wave === undefined) { c.lineTo(cx + 0.24, cy - 0.62); c.lineTo(cx, cy - 0.54); }
+  else { // the free end ripples a little behind the middle
+    const m = Math.sin(wave) * 0.05, e = Math.sin(wave - 1.5) * 0.07;
+    c.quadraticCurveTo(cx + 0.13, cy - 0.7 + m, cx + 0.28, cy - 0.62 + e);
+    c.quadraticCurveTo(cx + 0.13, cy - 0.54 + m, cx, cy - 0.54);
+  }
+  c.fill();
 }
-
 function drawTowerBase(c, x, y, level) {
   c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(x, y + 0.34, 0.38, 0.11, 0, 0, TAU); c.fill();
   rr(c, x - 0.38, y - 0.34, 0.76, 0.7, 0.14); c.fillStyle = '#50545c'; c.fill();
@@ -1767,8 +1795,15 @@ function rangeCircle(x, y, r, ok = true) {
 function render() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (!G) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
-  ctx.drawImage(bgCanvas, 0, 0); // opaque, so no clearRect needed
+  const I = G.intro, O = G.outro;
+  if (I && I.t < ROAD_T + ROAD_FADE) { // intro: bare terrain, the road growing over it, then the finished layer fading in
+    ctx.drawImage(bgIntro, 0, 0);
+    ctx.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
+    drawRoadTrace(I.t / ROAD_T, I.t);
+    if (I.t > ROAD_T) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = (I.t - ROAD_T) / ROAD_FADE; ctx.drawImage(bgCanvas, 0, 0); ctx.globalAlpha = 1; }
+  } else ctx.drawImage(bgCanvas, 0, 0); // opaque, so no clearRect needed
   ctx.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
+  if (O) drawOutroCastle(O);
   const time = G.time;
 
   // glowing lava
@@ -1872,6 +1907,8 @@ function render() {
     }
   }
   ctx.globalAlpha = 1;
+  if (I && I.t > ARROW_T0) drawIntroArrows(I.t - ARROW_T0);
+  if (O) drawOutroFx(O);
 
   // ghost
   if (G.build && G.hover) {
@@ -1910,11 +1947,19 @@ function resize() {
   bgBase.width = bgCanvas.width = canvas.width; bgBase.height = bgCanvas.height = canvas.height;
   enemySprites.clear();
   drawOnce = true;
-  if (G) {
-    const c = bgBase.getContext('2d');
-    c.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
-    renderBackground(c, G.map, PATH);
-    refreshTowerLayer();
+  if (G) rebuildBg();
+}
+function rebuildBg() {
+  const c = bgBase.getContext('2d');
+  c.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
+  renderBackground(c, G.map, PATH, G.outro ? { noCastle: 1 } : {});
+  refreshTowerLayer();
+  if (G.intro) { // extra layer without the road, only kept while the intro plays
+    bgIntro.width = bgCanvas.width; bgIntro.height = bgCanvas.height;
+    const ci = bgIntro.getContext('2d');
+    ci.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
+    renderBackground(ci, G.map, PATH, { noRoad: 1 });
+    for (const t of G.towers) drawTowerBase(ci, t.x, t.y, t.level);
   }
 }
 // PERF: tower bases (shadow, plate, level pips) never move, so they're baked into the background
@@ -2137,6 +2182,7 @@ function toggleSound() { settings.sound = !settings.sound; saveSettings(); sound
 function showMenu() {
   if (pendingReload) { location.reload(); return; } // a new version was installed during the run
   G = null; PATH = null; drawOnce = true;
+  canvas.style.transform = ''; bgIntro.width = bgIntro.height = 0;
   hideOverlays();
   $('menu').classList.remove('hidden');
   const snap = store.get(SAVE_KEY, null);
@@ -2159,7 +2205,7 @@ function showMenu() {
   MAPS.forEach((m, i) => {
     if (m.cat !== menuCat) return;
     const card = document.createElement('div');
-    card.className = 'mapcard';
+    card.className = 'mapcard'; card.dataset.id = m.id;
     const chips = DIFFS.map((d, di) => {
       const key = stageKey(m, d), open = diffUnlocked(m, di), won = !!meta.wins[key], b = best[key] || 0;
       let sub;
@@ -2178,7 +2224,7 @@ function showMenu() {
       const di = +chip.dataset.d;
       unlockAudio();
       if (!diffUnlocked(m, di)) { sfx('error'); return; }
-      const go = () => { store.del(SAVE_KEY); newGame(i, di); };
+      const go = () => { store.del(SAVE_KEY); portalWarp(cardPortal(cv, m), () => newGame(i, di), boardPortal); };
       if (store.get(SAVE_KEY, null)) askConfirm('Start a new run?', 'Your saved run will be lost.', go);
       else go();
     });
@@ -2206,11 +2252,13 @@ function mapPreview(m) {
   return cv;
 }
 
-$('btnContinue').addEventListener('click', () => {
+$('btnContinue').addEventListener('click', ev => {
   unlockAudio();
   const snap = store.get(SAVE_KEY, null);
   const sIdx = snap ? snapMapIdx(snap) : -1;
-  if (sIdx >= 0) newGame(sIdx, snapDiff(snap), snap);
+  if (sIdx < 0) return;
+  const b = ev.currentTarget.getBoundingClientRect();
+  portalWarp([b.left + b.width / 2, b.top + b.height / 2, 8], () => newGame(sIdx, snapDiff(snap), snap), boardPortal);
 });
 
 // ---------- Workshop ----------
@@ -2347,9 +2395,9 @@ function askConfirm(text, sub, onYes) {
 }
 $('askNo').addEventListener('click', () => { askYes = null; $('ask').classList.add('hidden'); });
 $('askYes').addEventListener('click', () => { const f = askYes; askYes = null; $('ask').classList.add('hidden'); if (f) f(); });
-$('btnQuit').addEventListener('click', showMenu);
+$('btnQuit').addEventListener('click', toMenu);
 $('btnRetry').addEventListener('click', () => { if (G) newGame(G.mapIdx, G.diffIdx); else showMenu(); });
-$('btnOverMenu').addEventListener('click', showMenu);
+$('btnOverMenu').addEventListener('click', toMenu);
 
 document.addEventListener('visibilitychange', () => { if (document.hidden) minigunSound(false); if (document.hidden && G && !G.paused && !G.over) pauseGame(); });
 document.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -2363,13 +2411,251 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 window.addEventListener('resize', () => resize());
 
 // ============================================================
+//  TRANSITIONS: portal warp between menu and level, road intro, victory / defeat
+//  PERF: everything here runs only while an animation plays; the warp canvas is freed (0x0) afterwards,
+//  and the intro's extra background layer is dropped as soon as the intro ends.
+// ============================================================
+const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const WARP_IN = 0.6, WARP_OUT = 0.5;                    // s: portal growing over the screen / collapsing again
+const ROAD_T = 1.1, ROAD_FADE = 0.3;                    // s: road drawing itself, then the finished layer fading in
+const ARROW_T0 = ROAD_T + ROAD_FADE, ARROW_GAP = 0.22;  // 4 arrows per road, this many seconds apart
+const arrowSpeed = r => Math.max(7, r.len / 1.3);       // cells/s, so long roads still take ~1.3 s
+const OUTRO_WIN = 2.4, OUTRO_LOSE = 2.1;                // s before the end screen appears
+const FW_COLORS = ['#ffd166', '#ff6b9a', '#6be4ff', '#a6ff6b', '#c79bff'];
+const RUBBLE = [[-0.3, 0.3, 0.13, '#7d7d8a'], [-0.1, 0.24, 0.16, '#8f8f9c'], [0.12, 0.3, 0.12, '#6f6f7a'], [0.3, 0.27, 0.14, '#8f8f9c'], [0.02, 0.14, 0.11, '#a9a9b6']];
+const warpCv = $('warp'), warpCtx = warpCv.getContext('2d');
+let warp = null;
+
+// ---------- portal warp ----------
+// from / to(): [x, y, radius] in screen px. A swirling portal grows from `from` until it covers the screen, mid() swaps
+// what's underneath, then the portal collapses into to() (read after mid, so it can point at something mid created).
+function portalWarp(from, mid, to) {
+  if (warp) return;
+  if (reduceMotion() || !from) { mid(); return; }
+  const d = Math.min(2, window.devicePixelRatio || 1), W = innerWidth, H = innerHeight;
+  warpCv.width = Math.round(W * d); warpCv.height = Math.round(H * d);
+  warp = { t: 0, d, W, H, x: from[0], y: from[1], r0: from[2], mid, to, swapped: false, rot: Math.random() * TAU };
+  warpCv.classList.add('on'); // also swallows taps while it plays
+  sfx('warpIn');
+}
+function tickWarp(dt) {
+  const w = warp;
+  w.t += dt;
+  if (!w.swapped && w.t >= WARP_IN) {
+    w.swapped = true;
+    try { w.mid(); } catch (e) { console.error(e); }
+    const p = w.to && w.to();
+    if (p) { w.x = p[0]; w.y = p[1]; w.r0 = p[2]; } else { w.x = w.W / 2; w.y = w.H / 2; w.r0 = 0; }
+    sfx('warpOut');
+  }
+  if (w.t >= WARP_IN + WARP_OUT) { warp = null; warpCv.classList.remove('on'); warpCv.width = warpCv.height = 0; drawOnce = true; return; }
+  const k = w.swapped ? 1 - (w.t - WARP_IN) / WARP_OUT : w.t / WARP_IN; // 0 = portal size, 1 = covers the screen
+  const cover = Math.hypot(Math.max(w.x, w.W - w.x), Math.max(w.y, w.H - w.y)) + 40;
+  const r = w.r0 + (cover - w.r0) * k * k, c = warpCtx, x = w.x, y = w.y;
+  c.setTransform(w.d, 0, 0, w.d, 0, 0);
+  c.clearRect(0, 0, w.W, w.H);
+  if (r < 1) return;
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, '#0c0416'); g.addColorStop(0.5, '#33125f'); g.addColorStop(0.85, '#7440c8'); g.addColorStop(1, '#cfa8ff');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+  // five spiral arms turning around the centre
+  const rot = w.rot + w.t * 7;
+  c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = Math.max(1.5, r * 0.05);
+  for (let a = 0; a < 5; a++) {
+    c.beginPath(); c.moveTo(x, y);
+    for (let i = 1; i <= 18; i++) { const s = i / 18, ang = rot + a * TAU / 5 + s * 4.2; c.lineTo(x + Math.cos(ang) * r * s, y + Math.sin(ang) * r * s); }
+    c.strokeStyle = a % 2 ? 'rgba(214,184,255,0.4)' : 'rgba(150,100,230,0.55)'; c.stroke();
+  }
+  // sparkles orbiting at different speeds, and a bright rim
+  c.fillStyle = 'rgba(245,235,255,0.85)';
+  for (let i = 0; i < 14; i++) {
+    const ang = rot * (0.5 + (i % 3) * 0.25) + i * 2.4, rad = r * (0.18 + (i * 0.37) % 0.75), s = Math.max(1.2, r * 0.012);
+    c.fillRect(x + Math.cos(ang) * rad - s, y + Math.sin(ang) * rad - s, s * 2, s * 2);
+  }
+  c.strokeStyle = 'rgba(240,225,255,0.9)'; c.lineWidth = Math.max(1.5, r * 0.025);
+  c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+}
+// screen position of the first road's portal on the board / on a map card's preview
+function boardPortal() {
+  if (!PATH) return null;
+  const b = canvas.getBoundingClientRect(), f = PATH.routes[0].first;
+  return [b.left + (f[0] + 0.5) * CS, b.top + (f[1] + 0.5) * CS, 0.36 * CS];
+}
+function cardPortal(cv, m) {
+  const b = cv.getBoundingClientRect(), f = makeRoute(m.paths[0]).first, sx = b.width / COLS, sy = b.height / ROWS;
+  return [b.left + (f[0] + 0.5) * sx, b.top + (f[1] + 0.5) * sy, 0.36 * Math.min(sx, sy)];
+}
+// back to the menu through the portal: out of the board's portal, into the played map's card
+function toMenu() {
+  if (warp) return;
+  if (!G) { showMenu(); return; }
+  const m = G.map;
+  portalWarp(boardPortal(), () => { settings.menuCat = m.cat; saveSettings(); showMenu(); }, () => {
+    const cv = document.querySelector(`#maps .mapcard[data-id="${m.id}"] canvas`);
+    if (!cv) return null;
+    cv.scrollIntoView({ block: 'nearest' });
+    return cardPortal(cv, m);
+  });
+}
+
+// ---------- level intro: the road draws itself, then 4 arrows run down every road to the castle ----------
+function tracePart(r, d) { // the road from its start up to distance d
+  const S = r.segs;
+  ctx.beginPath(); ctx.moveTo(S[0].a.x, S[0].a.y);
+  for (const g of S) {
+    if (d >= g.start + g.len) { ctx.lineTo(g.b.x, g.b.y); continue; }
+    const t = Math.max(0, d - g.start); ctx.lineTo(g.a.x + g.dx * t, g.a.y + g.dy * t); break;
+  }
+}
+function drawRoadTrace(p, t) {
+  const e = p <= 0 ? 0 : p >= 1 ? 1 : p * p * (3 - 2 * p), th = G.map.theme;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (e > 0) {
+    for (const [clr, w] of [['rgba(0,0,0,0.12)', 0.98], [th.edge, 0.9], [th.path, 0.74]])
+      for (const r of PATH.routes) { tracePart(r, e * r.len); ctx.strokeStyle = clr; ctx.lineWidth = w; ctx.stroke(); }
+    if (e < 1) for (const r of PATH.routes) { // glowing tip
+      const h = posAt(r, e * r.len);
+      ctx.fillStyle = 'rgba(200,160,255,0.35)'; circle(ctx, h.x, h.y, 0.42); ctx.fill();
+      ctx.fillStyle = '#f6efff'; circle(ctx, h.x, h.y, 0.15); ctx.fill();
+    }
+  }
+  for (const r of PATH.routes) drawPortal(ctx, r.first[0] + 0.5, r.first[1] + 0.5, t * 5);
+  drawCastle(ctx, PATH.last[0] + 0.5, PATH.last[1] + 0.5);
+}
+function drawIntroArrows(t) {
+  const cx = PATH.last[0] + 0.5, cy = PATH.last[1] + 0.5;
+  ctx.lineJoin = 'round';
+  for (const r of PATH.routes) {
+    const v = arrowSpeed(r);
+    for (let k = 0; k < 4; k++) {
+      const d = (t - k * ARROW_GAP) * v;
+      if (d < 0) continue;
+      if (d >= r.len) { // arrived: a ring pulses out of the castle
+        const s = (d - r.len) / v;
+        if (s < 0.4) { ctx.globalAlpha = 1 - s / 0.4; ctx.strokeStyle = '#e6d4ff'; ctx.lineWidth = 0.06; circle(ctx, cx, cy, 0.35 + s * 1.6); ctx.stroke(); }
+        continue;
+      }
+      const h = posAt(r, d), hid = PATH.tunnel.size && PATH.tunnel.has(Math.floor(h.x) * 32 + Math.floor(h.y));
+      ctx.globalAlpha = Math.max(0, Math.min(1, d / 0.8, (r.len - d) / 0.5)) * (hid ? 0.3 : 1); // faint under a tunnel roof
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(Math.atan2(h.dy, h.dx));
+      ctx.beginPath(); ctx.moveTo(0.27, 0); ctx.lineTo(-0.14, -0.23); ctx.lineTo(-0.04, 0); ctx.lineTo(-0.14, 0.23); ctx.closePath();
+      ctx.strokeStyle = 'rgba(150,100,230,0.75)'; ctx.lineWidth = 0.13; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function tickIntro(I, dt) {
+  I.t += dt;
+  if (!I.road && I.t >= 0) { I.road = true; sfx('road'); }
+  const r = PATH.routes[0], v = arrowSpeed(r);
+  while (I.pinged < 4 && I.t >= ARROW_T0 + I.pinged * ARROW_GAP + r.len / v) { I.pinged++; sfx('ping'); }
+  if (I.t >= I.end) endIntro();
+}
+function endIntro() {
+  if (!G || !G.intro) return;
+  G.intro = null; bgIntro.width = bgIntro.height = 0; drawOnce = true;
+}
+
+// ---------- victory (waving flag + fireworks) / defeat (castle crumbles, board greys out) ----------
+function startOutro(won, done) {
+  endIntro();
+  if (reduceMotion()) { done(); return; }
+  G.proj.length = 0;
+  G.outro = { won, t: 0, dur: won ? OUTRO_WIN : OUTRO_LOSE, done, fin: false, parts: [], next: 0 };
+  rebuildBg(); // the castle leaves the background layer so it can wave / crumble
+}
+// parts: k 0 rocket, 1 spark, 2 stone, 3 dust
+function tickOutro(o, dt) {
+  o.t += dt;
+  for (let i = G.fx.length; i--;) if ((G.fx[i].life -= dt) <= 0) G.fx.splice(i, 1); // let running effects finish
+  const cx = PATH.last[0] + 0.5, cy = PATH.last[1] + 0.5, P = o.parts;
+  if (o.won) {
+    while (o.next < 5 && o.t >= 0.1 + o.next * 0.36) { // a rocket every 0.36 s
+      o.next++;
+      let tx = cx + (Math.random() * 2 - 1) * 2.6, ty = cy - 2.2 - Math.random() * 2.8;
+      if (ty < 1) ty = Math.min(ROWS - 1.5, cy + 2 + Math.random() * 2.5); // castle near the top: burst below it
+      tx = Math.max(1, Math.min(COLS - 1, tx));
+      P.push({ k: 0, x: cx, y: cy - 0.5, vx: (tx - cx) / 0.45, vy: (ty - cy + 0.5) / 0.45, life: 0.45, c: FW_COLORS[o.next % FW_COLORS.length] });
+    }
+  } else {
+    while (o.t < 0.9 && o.next * 0.06 <= o.t) { // stones and dust while the castle sinks
+      o.next++;
+      for (let i = 0; i < 2; i++) P.push({ k: 2, x: cx + (Math.random() - 0.5) * 0.7, y: cy - 0.2 + Math.random() * 0.3, vx: (Math.random() * 2 - 1) * 1.6, vy: -1 - Math.random() * 2.2,
+        floor: cy + 0.25 + Math.random() * 0.25, s: 0.05 + Math.random() * 0.07, rot: Math.random() * 3, vr: (Math.random() * 2 - 1) * 8, c: Math.random() < 0.5 ? '#8f8f9c' : '#6f6f7a', life: 9 });
+      P.push({ k: 3, x: cx + (Math.random() - 0.5) * 0.8, y: cy + 0.2, vx: (Math.random() - 0.5) * 0.6, vy: -0.3, life: 0.8, max: 0.8 });
+    }
+    // screen shake (CSS transform: moves the finished image, nothing is redrawn for it)
+    const a = o.t < 0.9 ? 6 * (1 - o.t / 0.9) : 0;
+    canvas.style.transform = a ? `translate(${((Math.random() * 2 - 1) * a).toFixed(1)}px,${((Math.random() * 2 - 1) * a * 0.6).toFixed(1)}px)` : '';
+  }
+  for (let i = P.length; i--;) {
+    const p = P[i];
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.k === 0) { if (p.life <= 0) { // rocket bursts into sparks
+      sfx('firework');
+      for (let j = 0; j < 22; j++) { const a = j / 22 * TAU, s = 2 + Math.random() * 1.4; P.push({ k: 1, x: p.x, y: p.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.9 + Math.random() * 0.4, c: Math.random() < 0.3 ? '#ffffff' : p.c }); }
+    } }
+    else if (p.k === 1) { p.vy += 2.6 * dt; p.vx *= 1 - 1.8 * dt; p.vy *= 1 - 1.8 * dt; } // gravity + drag
+    else if (p.k === 2) { if (p.y < p.floor) { p.vy += 9 * dt; p.rot += p.vr * dt; } else { p.y = p.floor; p.vx = p.vy = p.vr = 0; } }
+    if (p.life <= 0) P.splice(i, 1);
+  }
+  if (o.t >= o.dur) finishOutro();
+}
+function finishOutro() {
+  const o = G && G.outro;
+  if (!o || o.fin) return;
+  o.fin = true; o.t = Math.max(o.t, o.dur); o.parts.length = 0;
+  canvas.style.transform = ''; drawOnce = true;
+  o.done();
+}
+function drawOutroCastle(o) {
+  const cx = PATH.last[0] + 0.5, cy = PATH.last[1] + 0.5;
+  if (o.won) { drawCastle(ctx, cx, cy, o.fin ? undefined : o.t * 9); return; }
+  const p = Math.min(1, o.t / 1.1), sink = p * p * 0.95, jx = Math.sin(o.t * 60) * 0.04 * (1 - p);
+  if (sink < 0.95) { // sinks into the ground, clipped at its base
+    ctx.save(); ctx.beginPath(); ctx.rect(cx - 0.7, cy - 1, 1.4, 1.38); ctx.clip();
+    drawCastle(ctx, cx + jx, cy + sink); ctx.restore();
+  }
+  ctx.globalAlpha = Math.min(1, o.t / 0.5); // rubble left behind
+  for (let i = 0; i < RUBBLE.length; i++) { const [dx, dy, s, clr] = RUBBLE[i]; ctx.fillStyle = clr; ctx.beginPath(); ctx.ellipse(cx + dx, cy + dy, s, s * 0.75, i, 0, TAU); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+function drawOutroFx(o) {
+  for (const p of o.parts) {
+    if (p.k === 0) {
+      ctx.strokeStyle = p.c; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.05, p.y - p.vy * 0.05); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(p.x - 0.05, p.y - 0.05, 0.1, 0.1);
+    } else if (p.k === 1) { ctx.globalAlpha = Math.min(1, p.life / 0.5); ctx.fillStyle = p.c; ctx.fillRect(p.x - 0.045, p.y - 0.045, 0.09, 0.09); }
+    else if (p.k === 2) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.s, -p.s * 0.8, p.s * 2, p.s * 1.6); ctx.restore(); }
+    else { const a = p.life / p.max; ctx.globalAlpha = 0.45 * a; ctx.fillStyle = '#b9a88e'; circle(ctx, p.x, p.y, 0.15 + (1 - a) * 0.45); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  if (!o.won) { // the board loses its colour and darkens
+    const a = Math.min(1, o.t / 1.4);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${(0.85 * a).toFixed(3)})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(10,8,16,${(0.35 * a).toFixed(3)})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  }
+}
+// a tap skips the level intro or the victory / defeat animation
+document.addEventListener('pointerdown', () => {
+  if (warp || !G) return;
+  if (G.intro) endIntro(); else if (G.outro && !G.outro.fin) finishOutro();
+}, { capture: true, passive: true });
+
+// ============================================================
 //  MAIN LOOP
 // ============================================================
 const STEP = 1 / 60;
 let lastT = performance.now(), acc = 0, lastUI = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-  if (G && !G.paused && !G.over) {
+  if (G && G.intro && !G.paused) tickIntro(G.intro, dt);   // the simulation waits for the intro
+  if (G && G.outro && !G.outro.fin) tickOutro(G.outro, dt);
+  if (G && !G.paused && !G.over && !G.intro) {
     acc += dt * G.speed;
     let n = 0;
     while (acc >= STEP && n < 12) { update(STEP); acc -= STEP; n++; if (G.over) break; }
@@ -2377,7 +2663,8 @@ function frame(now) {
   }
   // PERF: only draw while the game is running (plus one frame after a change of state). A paused board under a
   // blurred overlay used to be redrawn 60x a second, which also made iOS redo the blur every frame.
-  if (drawOnce || (G && !G.paused && !G.over)) { render(); drawOnce = false; }
+  if (drawOnce || (G && !G.paused && (!G.over || (G.outro && !G.outro.fin)))) { render(); drawOnce = false; }
+  if (warp) tickWarp(dt);
   // PERF: the HUD only needs ~10 updates a second; actions reset uiSig to refresh it right away.
   if (uiSig === '' || now - lastUI >= 100) { lastUI = now; updateUI(); }
   syncWakeLock();
