@@ -319,15 +319,15 @@ const snapMapIdx = snap => MAPS.findIndex(m => m.id === (snap.mapId || OLD_MAP_O
 // Shop order = object order.
 const TOWERS = {
   archer:   { name:'Archer',      cost:50,  range:2.5, rate:1.5,  dmg:10,  color:'#6dbb5f', desc:'Fast single-target shots' },
-  mgun:     { name:'Machine Gun', cost:80,  range:2.3, rate:6,    dmg:3.2, color:'#9aa3ad', desc:'Rapid fire, weak against armor' },
-  cannon:   { name:'Cannon',      cost:90,  range:2.3, rate:0.55, dmg:28,  splash:0.95, color:'#c97a3f', desc:'Lobbed shells, splash damage' },
-  laser:    { name:'Laser',       cost:130, range:3.0, rate:0.6,  dmg:30,  beam:3, color:'#ff4d6d', desc:'Beam pierces a line of foes' },
-  frost:    { name:'Frost',       cost:70,  range:2.1, rate:0.9,  dmg:5,   splash:0.7, slow:0.4, slowDur:1.6, color:'#7fc8f0', desc:'Slows enemies in an area' },
-  acid:     { name:'Acid',        cost:110, range:1.9, rate:6,    dmg:8,   color:'#9be15d', desc:'Acid damage over time, melts armor' },
-  tesla:    { name:'Tesla',       cost:120, range:2.3, rate:0.75, dmg:18,  chain:3, color:'#b98be0', desc:'Lightning chains between foes' },
-  sniper:   { name:'Sniper',      cost:140, range:4.6, rate:0.35, dmg:49,  pierce:0.8, color:'#d9d2b8', desc:'Huge range, ignores 80% of armor' },
-  airfield: { name:'Airfield',    cost:160, range:2.9, rate:1.5,  dmg:15,  orbit:1.3, color:'#8fb3d9', desc:'Planes with 20mm cannons strafe anything in range' },
-  minigun:  { name:'Minigun',     cost:240, range:2.6, rate:15,   dmg:8,   grow:1.3, burst:2.5, cooldown:5, color:'#6b7a5a', desc:'Devastating bursts, then it must cool down' },
+  mgun:     { name:'Machine Gun', cost:100, range:2.3, rate:6,    dmg:3.2, color:'#9aa3ad', desc:'Rapid fire, weak against armor' },
+  cannon:   { name:'Cannon',      cost:180, range:2.3, rate:0.55, dmg:28,  splash:0.95, color:'#c97a3f', desc:'Lobbed shells, splash damage' },
+  laser:    { name:'Laser',       cost:240, range:3.0, rate:0.6,  dmg:30,  beam:3, color:'#ff4d6d', desc:'Beam pierces a line of foes' },
+  frost:    { name:'Frost',       cost:200, range:2.1, rate:0.9,  dmg:5,   splash:0.7, slow:0.4, slowDur:1.6, color:'#7fc8f0', desc:'Slows enemies in an area' },
+  acid:     { name:'Acid',        cost:240, range:1.9, rate:6,    dmg:8,   color:'#9be15d', desc:'Acid damage over time, melts armor' },
+  tesla:    { name:'Tesla',       cost:320, range:2.3, rate:0.75, dmg:18,  chain:3, color:'#b98be0', desc:'Lightning chains between foes' },
+  sniper:   { name:'Sniper',      cost:360, range:4.6, rate:0.35, dmg:49,  pierce:0.8, color:'#d9d2b8', desc:'Huge range, ignores 80% of armor' },
+  airfield: { name:'Airfield',    cost:400, range:2.9, rate:1.5,  dmg:15,  orbit:1.3, color:'#8fb3d9', desc:'Planes with 20mm cannons strafe anything in range' },
+  minigun:  { name:'Minigun',     cost:400, range:2.6, rate:15,   dmg:8,   grow:1.3, burst:2.5, cooldown:5, color:'#6b7a5a', desc:'Devastating bursts, then it must cool down' },
 };
 const TOWER_KEYS = Object.keys(TOWERS);
 const MAXLV = 4;
@@ -354,28 +354,28 @@ const CROWN_PER_WAVES = 5; // crowns paid on a loss / endless: 1 per this many w
 // Workshop (meta progression). cost(n) = crowns for rank n (1-based).
 const LEVEL_COST = [0, 0, 2, 4, 7];             // unlock tower level 2, 3, 4
 // crowns to unlock each tower (0 = starts unlocked)
-const TOWER_UNLOCK = { archer: 0, mgun: 4, cannon: 4, laser: 6, frost: 6, acid: 8, tesla: 8, sniper: 8, airfield: 16, minigun: 16 };
+const TOWER_UNLOCK = { archer: 0, mgun: 6, cannon: 8, laser: 12, frost: 8, acid: 16, tesla: 16, sniper: 24, airfield: 32, minigun: 32 };
 const WS_ORDER = ['archer', 'mgun', 'cannon', 'frost', 'laser', 'acid', 'tesla', 'sniper', 'airfield', 'minigun']; // Workshop order
 // Special one-time Workshop upgrades per tower, bought with crowns.
 const PERKS = {
-  minigun: { explosive: { name: 'Explosive bullets', label: '40% splash damage around every hit', cost: 4 } },
-  frost:   { freeze: { name: 'Deep freeze', label: 'Hits freeze enemies solid for 0.5 s', cost: 4 } },
-  archer:  { volley: { name: 'Volley', label: 'Every shot also fires an arrow at a second enemy', cost: 3 } },
-  mgun:    { rapid: { name: 'Rapid fire', label: '+50% fire rate', cost: 3 } },
-  cannon:  { shock: { name: 'Shockwave', label: 'Shells stun enemies for 0.4 s', cost: 4 } },
-  laser:   { focus: { name: 'Focusing lens', label: '+15% damage per hit on the same target (max +75%)', cost: 4 } },
-  acid:    { corrode: { name: 'Corrosion', label: 'Enemies in acid take +25% damage from all towers', cost: 5 } },
-  tesla:   { supercharge: { name: 'Supercharge', label: 'Chains jump 50% further, no damage loss per jump', cost: 4 } },
-  sniper:  { headshot: { name: 'Headshot', label: '20% chance for a triple-damage critical hit', cost: 4 } },
-  airfield: { wingman: { name: 'Wingman', label: 'A second plane joins on the opposite side', cost: 6 } },
+  minigun: { explosive: { name: 'Explosive bullets', label: '40% splash damage around every hit', cost: 8 } },
+  frost:   { freeze: { name: 'Deep freeze', label: 'Hits freeze enemies solid for 0.5 s', cost: 8 } },
+  archer:  { volley: { name: 'Volley', label: 'Every shot also fires an arrow at a second enemy', cost: 6 } },
+  mgun:    { rapid: { name: 'Rapid fire', label: '+50% fire rate', cost: 6 } },
+  cannon:  { shock: { name: 'Shockwave', label: 'Shells stun enemies for 0.4 s', cost: 8 } },
+  laser:   { focus: { name: 'Focusing lens', label: '+15% damage per hit on the same target (max +75%)', cost: 8 } },
+  acid:    { corrode: { name: 'Corrosion', label: 'Enemies in acid take +25% damage from all towers', cost: 10 } },
+  tesla:   { supercharge: { name: 'Supercharge', label: 'Chains jump 50% further, no damage loss per jump', cost: 8 } },
+  sniper:  { headshot: { name: 'Headshot', label: '20% chance for a triple-damage critical hit', cost: 8 } },
+  airfield: { wingman: { name: 'Wingman', label: 'A second plane joins on the opposite side', cost: 12 } },
 };
 const hasPerk = (type, id) => !!(meta.perks[type] && meta.perks[type][id]);
 const BOOSTS = {
-  dmg: { name: 'Damage',    per: 0.10, max: 5, cost: n => n,     label: '+10% per rank' },
-  rng: { name: 'Range',     per: 0.05, max: 3, cost: n => n,     label: '+5% per rank' },
-  spd: { name: 'Fire rate', per: 0.08, max: 3, cost: n => n + 1, label: '+8% per rank' },
-  heat: { name: 'Heat capacity', per: 0.15, max: 3, cost: n => n + 1, label: '+15% firing time per rank' },
-  cool: { name: 'Cooling',       per: 0.15, max: 3, cost: n => n + 1, label: 'Cools down 15% faster per rank' },
+  dmg: { name: 'Damage',    per: 0.10, max: 5, cost: n => 2 * n, label: '+10% per rank' },
+  rng: { name: 'Range',     per: 0.05, max: 3, cost: n => 2 * n, label: '+5% per rank' },
+  spd: { name: 'Fire rate', per: 0.08, max: 3, cost: n => 2 * (n + 1), label: '+8% per rank' },
+  heat: { name: 'Heat capacity', per: 0.15, max: 3, cost: n => 2 * (n + 1), label: '+15% firing time per rank' },
+  cool: { name: 'Cooling',       per: 0.15, max: 3, cost: n => 2 * (n + 1), label: 'Cools down 15% faster per rank' },
 };
 const GLOBALS = {
   gold:  { name: 'Starting points', per: 25, max: 4, cost: n => n + 1, label: '+25 points per rank' },
@@ -414,7 +414,9 @@ function stats(t) {
     blast: t.type === 'minigun' ? 0.35 + 0.1 * Math.max(0, t.level - 3) : 0, // explosive bullet splash radius
   };
 }
-const upgradeCost = t => Math.round(TOWERS[t.type].cost * (0.7 + 0.45 * (t.level - 1)));
+// upgrade price = share of the build price: to Lv 2 85%, to Lv 3 125%, to Lv 4 185%
+const UPGRADE_SHARE = [0.85, 1.25, 1.85];
+const upgradeCost = t => Math.round(TOWERS[t.type].cost * UPGRADE_SHARE[t.level - 1]);
 const sellValue = t => t.fresh ? t.spent : Math.floor(t.spent * 0.7);
 const hpScale = w => 1 + 0.16 * (w - 1) + 0.011 * (w - 1) * (w - 1);
 
@@ -517,6 +519,17 @@ for (const k of TOWER_KEYS) if (!TOWER_UNLOCK[k]) meta.towers[k] = 'free';
 const OLD_UNLOCK = { mgun: 2, cannon: 2, laser: 3, frost: 2, acid: 3, tesla: 4, sniper: 5, airfield: 6, minigun: 12 };
 for (const k of TOWER_KEYS) if (meta.towers[k] === true) meta.towers[k] = OLD_UNLOCK[k] || TOWER_UNLOCK[k];
 const towerUnlocked = k => !!meta.towers[k];
+// Price change v2: boost and perk crown costs doubled. Ranks bought before stay owned, and "Refund all"
+// must give back what was actually paid, so the difference is remembered in meta.adj (subtracted in metaSpent).
+if ((meta.priceV || 1) < 2) {
+  let paid = 0;
+  for (const k of TOWER_KEYS) {
+    for (const b in BOOSTS) for (let n = 1; n <= meta.boost[k][b]; n++) paid += BOOSTS[b].cost(n);
+    for (const p in PERKS[k] || {}) if (meta.perks[k] && meta.perks[k][p]) paid += PERKS[k][p].cost;
+  }
+  meta.adj = (meta.adj || 0) + paid / 2; // they cost half of today's prices
+  meta.priceV = 2;
+}
 const saveMeta = () => store.set(META_KEY, meta);
 saveMeta();
 const stageKey = (m, d) => m.id + ':' + d.id;
@@ -535,7 +548,7 @@ function metaSpent() {
     for (const p in PERKS[k] || {}) if (hasPerk(k, p)) s += PERKS[k][p].cost;
   }
   for (const g in GLOBALS) for (let n = 1; n <= meta[g]; n++) s += GLOBALS[g].cost(n);
-  return s;
+  return Math.max(0, s - (meta.adj || 0)); // adj: discount on ranks bought before a price increase
 }
 
 // ============================================================
@@ -580,36 +593,74 @@ function noise(dur, vol, freq, q = 1, delay = 0) {
 }
 // Minigun "BRRRT", modelled on the GAU-8 Avenger: it fires ~65 rounds a second, so its
 // famous sound is a 65 Hz buzz (low-passed square wave) plus a gritty roar (noise chopped at 65 Hz).
-// One shared voice plays while any minigun is firing, instead of a sound per bullet.
+// PERF: one shared voice plays while any minigun is firing (about a dozen audio nodes in total, however
+// many guns there are), created when the first gun starts and stopped when the last one stops.
+// Called every frame with n = miniguns firing and pan = where they are (-1 left .. 1 right).
+//  - layers: each extra firing gun (up to 3) fades in a slightly detuned buzz, so the field sounds fuller
+//    instead of one flat hum; the volume is trimmed as layers add, so it gets bigger, not louder
+//  - swell: slow, subtle pulse in loudness (+/-15%, 0.8x a second)
+//  - drift: the pitch wanders about +/-3% (0.23x a second), like a real rotary barrel
+//  - pan: the sound sits where the firing guns are (needs StereoPannerNode; skipped if missing)
+//  - speed: quieter at 2x / 3x game speed, where the bursts come back to back
+const GUN_LEVEL = 0.12, GUN_LAYERS = [1, 1.035, 0.965], GUN_LAYER_GAIN = [1, 0.5, 0.5];
+const GUN_TRIM = [1, 0.85, 0.75], GUN_SPEED = [1, 0.85, 0.7];
 let gunVoice = null;
-function minigunSound(on) {
-  if (!AC || !settings.sound) on = false;
+function minigunSound(n, pan = 0) {
+  n = n > 0 && AC && settings.sound ? Math.min(3, n) : 0;
   try {
-    if (on && !gunVoice) {
-      const t0 = AC.currentTime, out = AC.createGain();
+    if (n && !gunVoice) {
+      const t0 = AC.currentTime, out = AC.createGain(), pulse = AC.createGain(), level = AC.createGain();
       out.gain.setValueAtTime(0.0001, t0);
-      out.gain.exponentialRampToValueAtTime(0.18, t0 + 0.06);
-      out.connect(AC.destination);
-      const osc = AC.createOscillator(), lp = AC.createBiquadFilter();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(42, t0); osc.frequency.linearRampToValueAtTime(65, t0 + 0.12);
-      lp.type = 'lowpass'; lp.frequency.value = 850;
-      osc.connect(lp); lp.connect(out);
+      out.gain.exponentialRampToValueAtTime(1, t0 + 0.06);
+      level.gain.value = GUN_LEVEL;
+      const panner = AC.createStereoPanner ? AC.createStereoPanner() : null;
+      out.connect(pulse); pulse.connect(level);
+      if (panner) { level.connect(panner); panner.connect(AC.destination); } else level.connect(AC.destination);
+      // swell: pulse.gain = 1 + 0.15 * sin(0.8 Hz)
+      const swell = AC.createOscillator(), swellDepth = AC.createGain();
+      swell.type = 'sine'; swell.frequency.value = 0.8;
+      swellDepth.gain.value = 0.15; pulse.gain.value = 1;
+      swell.connect(swellDepth); swellDepth.connect(pulse.gain);
+      // drift: +/-2 Hz on every oscillator's pitch and on the chop rate
+      const drift = AC.createOscillator(), driftDepth = AC.createGain();
+      drift.type = 'sine'; drift.frequency.value = 0.23; driftDepth.gain.value = 2;
+      drift.connect(driftDepth);
+      // buzz layers through one shared low-pass filter
+      const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 850; lp.connect(out);
+      const oscs = [], layers = GUN_LAYERS.map((m, i) => {
+        const osc = AC.createOscillator(), g = AC.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(42 * m, t0); osc.frequency.linearRampToValueAtTime(65 * m, t0 + 0.12);
+        driftDepth.connect(osc.frequency);
+        g.gain.value = i ? 0 : 1;
+        osc.connect(g); g.connect(lp); oscs.push(osc);
+        return g;
+      });
+      // gritty roar: noise chopped at 65 Hz
       const ns = AC.createBufferSource(), bp = AC.createBiquadFilter(), chop = AC.createGain(), lfo = AC.createOscillator(), depth = AC.createGain();
       ns.buffer = getNoise(); ns.loop = true;
       bp.type = 'bandpass'; bp.frequency.value = 1600; bp.Q.value = 0.6;
       chop.gain.value = 0.5; depth.gain.value = 0.5; // chop gain swings 0..1 at 65 Hz
-      lfo.type = 'square'; lfo.frequency.value = 65;
+      lfo.type = 'square'; lfo.frequency.value = 65; driftDepth.connect(lfo.frequency);
       lfo.connect(depth); depth.connect(chop.gain);
       ns.connect(bp); bp.connect(chop); chop.connect(out);
-      osc.start(t0); ns.start(t0); lfo.start(t0);
-      gunVoice = { out, nodes: [osc, ns, lfo] };
-    } else if (!on && gunVoice) {
+      const nodes = [...oscs, ns, lfo, swell, drift];
+      for (const s of nodes) s.start(t0);
+      gunVoice = { out, level, panner, layers, nodes, n: 1, speed: 1, pan: 0 };
+    }
+    if (n && gunVoice) {
+      // only touch the audio graph when something actually changed
+      const v = gunVoice, t = AC.currentTime, spd = G ? G.speed : 1;
+      if (n !== v.n) { v.layers.forEach((g, i) => g.gain.setTargetAtTime(i < n ? GUN_LAYER_GAIN[i] : 0, t, 0.15)); }
+      if (n !== v.n || spd !== v.speed) v.level.gain.setTargetAtTime(GUN_LEVEL * GUN_TRIM[n - 1] * (GUN_SPEED[spd - 1] || 0.7), t, 0.15);
+      if (v.panner && Math.abs(pan - v.pan) > 0.05) { v.panner.pan.setTargetAtTime(pan, t, 0.2); v.pan = pan; }
+      v.n = n; v.speed = spd;
+    } else if (!n && gunVoice) {
       const v = gunVoice; gunVoice = null;
       const t0 = AC.currentTime;
       v.out.gain.cancelScheduledValues(t0);
       v.out.gain.setTargetAtTime(0.0001, t0, 0.05);
-      for (const n of v.nodes) n.stop(t0 + 0.4);
+      for (const s of v.nodes) s.stop(t0 + 0.4);
       if (settings.sound) tone(700, 160, 0.6, 'sine', 0.035); // barrels spinning down
     }
   } catch (e) {}
@@ -2187,7 +2238,7 @@ $('btnRespec').addEventListener('click', () => {
       meta.levels[k] = 1; meta.boost[k] = freshBoost();
       if (typeof meta.towers[k] === 'number') delete meta.towers[k]; // bought unlocks are refunded; free ones stay
     }
-    meta.gold = 0; meta.lives = 0; meta.perks = {};
+    meta.gold = 0; meta.lives = 0; meta.perks = {}; meta.adj = 0;
     saveMeta(); sfx('sell'); renderWorkshop();
   });
 });
@@ -2198,7 +2249,7 @@ $('btnHelp').addEventListener('click', () => $('help').classList.toggle('hidden'
 $('btnSoundMenu').addEventListener('click', toggleSound);
 $('btnReset').addEventListener('click', () => askConfirm('Reset all progress?',
   'Crowns, Workshop upgrades, unlocked towers, cleared stages, best waves and your saved run are all erased. This can\'t be undone.', () => {
-    Object.assign(meta, { crowns: 0, gold: 0, lives: 0, wins: {}, towers: {}, perks: {} });
+    Object.assign(meta, { crowns: 0, gold: 0, lives: 0, wins: {}, towers: {}, perks: {}, adj: 0 });
     for (const k of TOWER_KEYS) {
       meta.levels[k] = 1; meta.boost[k] = freshBoost();
       if (!TOWER_UNLOCK[k]) meta.towers[k] = 'free';
@@ -2270,7 +2321,10 @@ function frame(now) {
   // PERF: the HUD only needs ~10 updates a second; actions reset uiSig to refresh it right away.
   if (uiSig === '' || now - lastUI >= 100) { lastUI = now; updateUI(); }
   syncWakeLock();
-  minigunSound(!!G && !G.paused && !G.over && G.towers.some(t => t.firing));
+  // minigun voice: how many are firing and where (average column mapped to stereo -0.6 .. 0.6)
+  let mgN = 0, mgX = 0;
+  if (G && !G.paused && !G.over) for (const t of G.towers) if (t.firing) { mgN++; mgX += t.x; }
+  minigunSound(mgN, mgN ? (mgX / mgN / COLS * 2 - 1) * 0.6 : 0);
   requestAnimationFrame(frame);
 }
 
