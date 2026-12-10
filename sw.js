@@ -1,7 +1,8 @@
-// Offline support: cache everything on install, serve from cache first,
-// refresh the cache in the background so updates show up on the next launch.
-// Bump CACHE when you change files to force a clean refresh.
-const CACHE = 'ramparts-v27';
+// Offline support: cache everything on install and serve it from the cache.
+// Updates: bump CACHE whenever a file changes. The browser checks sw.js on launch; a changed file installs
+// a fresh copy of every file (below), and the page reloads into it at the menu (see the bottom of index.html).
+// PERF: no background re-download of every file on each launch (the version bump already delivers updates).
+const CACHE = 'ramparts-v30';
 const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -19,15 +20,8 @@ self.addEventListener('activate', e => {
   );
 });
 
+// cache first; anything not cached (shouldn't happen) comes from the network
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.open(CACHE).then(async cache => {
-      const cached = await cache.match(e.request, { ignoreSearch: true });
-      const network = fetch(e.request)
-        .then(res => { if (res && res.ok) cache.put(e.request, res.clone()); return res; })
-        .catch(() => cached);
-      return cached || network;
-    })
-  );
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request)));
 });

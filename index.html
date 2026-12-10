@@ -35,20 +35,21 @@ button{font:inherit;color:inherit;cursor:pointer}
 #shop{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x}
 #shop::-webkit-scrollbar{display:none}
 .tbtn{flex:0 0 70px;scroll-snap-align:start;background:var(--panel2);border:2px solid transparent;border-radius:12px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:transform .1s;min-width:0}
-.tbtn .nm{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.cathead{display:flex;align-items:baseline;justify-content:space-between;margin:8px 2px -2px;font-weight:900;font-size:15px}
-.cathead span{font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--panel3)}
-.cathead span.t-Easy{color:var(--ok)}.cathead span.t-Medium{color:var(--accent)}.cathead span.t-Hard{color:var(--danger)}
 .cattabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 4px}
 .cattab{background:var(--panel2);border:0;border-radius:12px;padding:8px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;border:2px solid transparent}
 .cattab b{font-size:14px;font-weight:900}
 .cattab small{font-size:11px;font-weight:800}
 .cattab i{font-style:normal;font-size:10.5px;color:var(--muted)}
 .cattab.on{background:var(--panel3);border-color:var(--accent)}
+.cattab.lock b,.cattab.lock small{opacity:.55}
+.catinfo{font-size:12.5px;color:var(--muted);margin:4px 2px 10px;line-height:1.35}
+.catinfo b{color:var(--text)}
+.mapcard.locked canvas{filter:grayscale(.8);opacity:.6}
+.mapcard.locked b{opacity:.6}
 .cattab .t-Easy{color:var(--ok)}.cattab .t-Medium{color:var(--accent)}.cattab .t-Hard{color:var(--danger)}
 .tbtn:active{transform:scale(.95)}
 .tbtn canvas{width:40px;height:40px}
-.tbtn .nm{font-size:10.5px;font-weight:700}
+.tbtn .nm{font-size:10.5px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tbtn .ct{font-size:12px;font-weight:800;color:var(--accent)}
 .tbtn.sel{border-color:var(--accent);background:var(--panel3)}
 .tbtn.poor{opacity:.45}
@@ -83,11 +84,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .sub{color:var(--muted);text-align:center;margin:4px 0 16px}
 .wide{width:100%;margin-bottom:10px}
 .maps{display:flex;flex-direction:column;gap:10px;margin:6px 0 14px}
-.mapbtn{display:flex;gap:12px;align-items:center;background:var(--panel2);border:0;border-radius:14px;padding:8px;text-align:left}
-.mapbtn canvas{width:54px;height:84px;border-radius:6px;flex:none}
-.mapbtn b{font-size:17px;display:block}
-.mapbtn small{color:var(--muted);display:block;margin-top:2px}
-.mapbtn .best{color:var(--accent);font-weight:800;font-size:13px;margin-top:4px;display:block}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .stack{display:flex;flex-direction:column;gap:8px}
 #help{font-size:14px;color:var(--muted);line-height:1.45;margin-top:12px}
@@ -171,6 +167,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div class="menuBar"><span class="crowns" id="menuCrowns">👑 0</span><button id="btnWorkshop" class="ctl">🔨 Workshop</button></div>
     <button id="btnContinue" class="primary wide hidden">Continue</button>
     <div class="cattabs" id="catTabs"></div>
+    <div class="catinfo" id="catInfo"></div>
     <div class="maps" id="maps"></div>
     <div class="row2">
       <button id="btnSoundMenu" class="ctl">Sound: On</button>
@@ -187,6 +184,7 @@ button{font:inherit;color:inherit;cursor:pointer}
         <li>Some roads run through tunnels: enemies inside can't be seen or hit until they come out.</li>
         <li>5 seconds into a wave you can call the next one early for bonus points, handy when you're short on points.</li>
         <li>Every 5th wave brings a boss. Win Easy to unlock Medium and Endless, win Medium to unlock Hard.</li>
+        <li>Start in the Meadow. Win 3 different maps of a category to open the next: Canyon, then Frost, then Volcano. Each brings tougher enemies and its own kind of waves.</li>
         <li>Wins earn 👑 crowns (double on a first clear). Losses still pay 1 👑 per 5 waves cleared.</li>
         <li>Spend crowns in the <b>Workshop</b> to unlock tower upgrade levels and permanent boosts.</li>
         <li>After a wave is cleared, the next one starts by itself after 3 seconds. Turn on <b>Auto</b> to also call every wave early as soon as possible.</li>
@@ -260,11 +258,15 @@ const SAVE_KEY = 'pr_save_v1', BEST_KEY = 'pr_best_v1', SET_KEY = 'pr_settings_v
 
 // Map categories set the base difficulty, look and blocked-terrain type of their maps.
 const CATS = {
-  meadow:  { name: 'Meadow',  tier: 'Easy',   hp: 1.0,  lives: 10, block: 'water' },
-  canyon:  { name: 'Canyon',  tier: 'Medium', hp: 1.2,  lives: 10, block: 'rock' },
-  frost:   { name: 'Frost',   tier: 'Medium', hp: 1.25, lives: 10, block: 'ice' },
-  volcano: { name: 'Volcano', tier: 'Hard',   hp: 1.45, lives: 10, block: 'lava' },
+  // crowns: for a win on Easy / Medium / Hard (doubled on a first clear). hp / spd: enemy health and speed multipliers. armor: extra armour on every enemy but swarms. style: see buildWave.
+  meadow:  { name: 'Meadow',  tier: 'Easy',   crowns: [4, 6, 8],   hp: 1.0, spd: 1,    armor: 0, lives: 10, block: 'water', style: 'Mixed waves of every enemy' },
+  canyon:  { name: 'Canyon',  tier: 'Medium', crowns: [6, 8, 10],  hp: 1.3, spd: 1.08, armor: 0, lives: 10, block: 'rock',  style: 'Raiders: packs of runners nearly every wave' },
+  frost:   { name: 'Frost',   tier: 'Medium', crowns: [6, 8, 10],  hp: 1.5, spd: 1,    armor: 1, lives: 10, block: 'ice',   style: 'Ironclad: fewer enemies, armoured tanks every wave' },
+  volcano: { name: 'Volcano', tier: 'Hard',   crowns: [8, 10, 12], hp: 1.7, spd: 1.05, armor: 0, lives: 10, block: 'lava',  style: 'Horde: huge swarms, and bosses come with a tank escort' },
 };
+// Categories unlock in this order: each needs CAT_UNLOCK different maps of the one before won (any difficulty but Endless).
+const CAT_ORDER = Object.keys(CATS), CAT_UNLOCK = 3;
+const stageReward = (m, d) => CATS[m.cat].crowns[DIFFS.indexOf(d)] || 0; // Endless: none
 const THEMES = {
   meadow:  { g1:'#5a9a4f', g2:'#54924a', edge:'#a8865a', path:'#dcc590', decor:['#7fbf6a','#3f7a3a','#f4e27a','#f29bb4'], peb:'#bfa676' },
   canyon:  { g1:'#c98a5a', g2:'#c08254', edge:'#8a5434', path:'#ecca9c', decor:['#a8653d','#dba26f','#6e8f4a','#8f5a3a'], peb:'#b07a50' },
@@ -378,12 +380,12 @@ const ENEMIES = {
   boss:   { hp:450, speed:0.55, reward:75, r:0.44, color:'#3d3d5c', lives:0, fatal:true, armor:5 }, // fatal: a boss getting through ends the run
 };
 
-// Difficulty per stage. waves: 0 = endless. reward = crowns for a win (doubled on first clear).
+// Difficulty per stage. waves: 0 = endless. Crowns for a win are per category (CATS crowns, stageReward).
 const DIFFS = [
-  { id: 'easy',    name: 'Easy',    waves: 10, hp: 0.7,  lives: 0,  gold: 0,   reward: 3 },
-  { id: 'medium',  name: 'Medium',  waves: 20, hp: 1.0,  lives: 0,  gold: 0,   reward: 6 },
-  { id: 'hard',    name: 'Hard',    waves: 30, hp: 1.4, lives: 0,  gold: -20, reward: 10 },
-  { id: 'endless', name: 'Endless', waves: 0,  hp: 1.0,  lives: 0,  gold: 0,   reward: 0 },
+  { id: 'easy',    name: 'Easy',    waves: 10, hp: 0.7, gold: 0 },
+  { id: 'medium',  name: 'Medium',  waves: 20, hp: 1.0, gold: 0 },
+  { id: 'hard',    name: 'Hard',    waves: 30, hp: 1.4, gold: -20 },
+  { id: 'endless', name: 'Endless', waves: 0,  hp: 1.0, gold: 0 },
 ];
 const KILL_REWARD = 0.7; // multiplier on points paid per kill
 const CROWN_PER_WAVES = 5; // crowns paid on a loss / endless: 1 per this many waves cleared
@@ -457,14 +459,37 @@ const upgradeCost = t => Math.round(TOWERS[t.type].cost * UPGRADE_SHARE[t.level 
 const sellValue = t => t.fresh ? t.spent : Math.floor(t.spent * 0.7);
 const hpScale = w => 1 + 0.16 * (w - 1) + 0.011 * (w - 1) * (w - 1);
 
-function buildWave(w) {
+// Waves per category style: the meadow mix is the baseline, the others shift it so each category plays differently.
+function buildWave(w, style) {
   const q = []; let t = 0;
   const add = (type, count, gap, pause = 1.4) => { for (let i = 0; i < count; i++) { q.push({ t, type }); t += gap; } t += pause; };
-  add('grunt', 5 + Math.floor(w * 0.9), Math.max(0.45, 0.95 - w * 0.015));
-  if (w >= 3 && w % 2 === 1) add('runner', 3 + Math.floor(w * 0.6), 0.5);
-  if (w >= 6 && w % 3 === 0) add('swarm', 8 + w, 0.22);
-  if (w >= 4 && w % 2 === 0) add('tank', 1 + Math.floor((w - 2) / 3), 1.6);
-  if (w % 5 === 0) add('boss', 1 + Math.floor(w / 20), 3);
+  const gg = Math.max(0.45, 0.95 - w * 0.015); // gap between grunts
+  if (style === 'canyon') {        // raiders: runner packs nearly every wave, in tight bursts
+    add('grunt', 4 + Math.floor(w * 0.8), gg);
+    if (w >= 2) add('runner', 3 + Math.floor(w * 0.7), 0.32, 1.0);
+    if (w >= 5 && w % 3 === 0) add('runner', 2 + Math.floor(w * 0.5), 0.28);
+    if (w >= 4 && w % 2 === 0) add('tank', 1 + Math.floor((w - 2) / 3), 1.6);
+    if (w >= 7 && w % 4 === 3) add('swarm', 6 + w, 0.22);
+  } else if (style === 'frost') {  // ironclad: fewer, tougher enemies, a tank group every wave from 3
+    add('grunt', 4 + Math.floor(w * 0.7), gg + 0.1);
+    if (w >= 3) add('tank', 1 + Math.floor((w - 1) / 3), 1.4);
+    if (w >= 5 && w % 2 === 1) add('runner', 2 + Math.floor(w * 0.4), 0.5);
+    if (w >= 8 && w % 4 === 0) add('swarm', 6 + w, 0.25);
+  } else if (style === 'volcano') { // horde: big swarms every other wave, runners in between
+    add('grunt', 5 + Math.floor(w * 0.9), gg);
+    if (w >= 3 && w % 2 === 0) add('swarm', 10 + Math.floor(w * 1.3), 0.18);
+    if (w >= 3 && w % 2 === 1) add('runner', 3 + Math.floor(w * 0.6), 0.45);
+    if (w >= 5 && w % 3 === 2) add('tank', 1 + Math.floor((w - 2) / 3), 1.5);
+  } else {                          // meadow: a bit of everything
+    add('grunt', 5 + Math.floor(w * 0.9), gg);
+    if (w >= 3 && w % 2 === 1) add('runner', 3 + Math.floor(w * 0.6), 0.5);
+    if (w >= 6 && w % 3 === 0) add('swarm', 8 + w, 0.22);
+    if (w >= 4 && w % 2 === 0) add('tank', 1 + Math.floor((w - 2) / 3), 1.6);
+  }
+  if (w % 5 === 0) {
+    add('boss', 1 + Math.floor(w / 20), 3);
+    if (style === 'volcano') add('tank', 1 + Math.floor(w / 10), 1.2); // boss escort
+  }
   return q;
 }
 
@@ -571,8 +596,17 @@ if ((meta.priceV || 1) < 2) {
 const saveMeta = () => store.set(META_KEY, meta);
 saveMeta();
 const stageKey = (m, d) => m.id + ':' + d.id;
+const mapWon = m => DIFFS.some(d => d.waves && meta.wins[stageKey(m, d)]);
+const catMapsWon = k => MAPS.reduce((n, m) => n + (m.cat === k && mapWon(m) ? 1 : 0), 0);
+// open when it's the first category, CAT_UNLOCK maps of the previous one are won,
+// or (saves from before the lock existed) something in it was already won
+function catUnlocked(k) {
+  const i = CAT_ORDER.indexOf(k);
+  return i <= 0 || catMapsWon(CAT_ORDER[i - 1]) >= CAT_UNLOCK || catMapsWon(k) > 0;
+}
 function diffUnlocked(m, i) {
   const won = id => !!meta.wins[m.id + ':' + id];
+  if (!catUnlocked(m.cat)) return false;
   if (i === 0) return true;
   if (i === 1 || i === 3) return won('easy');
   return won('medium');
@@ -802,8 +836,8 @@ function newGame(mapIdx, diffIdx, snap) {
   PATH = buildPath(map);
   G = { mapIdx, map, diffIdx, diff, hpMul: cat.hp * diff.hp, wave: 0,
         gold: map.gold + diff.gold + meta.gold * GLOBALS.gold.per,
-        lives: cat.lives + diff.lives + meta.lives * GLOBALS.lives.per,
-        towers: [], enemies: [], proj: [], fx: [], puddles: [], spawnCount: 0,
+        lives: cat.lives + meta.lives * GLOBALS.lives.per,
+        towers: [], enemies: [], proj: [], fx: [], puddles: [],
         queue: [], waveActive: false, waveTime: 0, speed: 1, paused: false, over: false, time: 0,
         build: null, hover: null, sel: null, autoTimer: -1, nextId: 1, started: 0, lastStart: 0,
         tgrid: new Array(COLS * ROWS).fill(null), tick: 0, corrode: hasPerk('acid', 'corrode') };
@@ -857,7 +891,7 @@ function startWave() {
   if (!early) { save(); G.waveTime = 0; G.queue = []; }
   // Maps with several entrances send every enemy down each road (the second one slightly behind,
   // so pairs don't stack where roads merge); each is worth half the points (see spawn).
-  for (const q of buildWave(n)) for (let r = 0; r < PATH.routes.length; r++)
+  for (const q of buildWave(n, G.map.cat)) for (let r = 0; r < PATH.routes.length; r++)
     G.queue.push({ t: G.waveTime + q.t + r * 0.3, type: q.type, w: n, route: r });
   G.queue.sort((a, b) => a.t - b.t);
   G.lastStart = G.waveTime;
@@ -901,11 +935,13 @@ function showEnd(won, text, earned, note) {
 function victory() {
   endRun();
   const key = stageKey(G.map, G.diff), first = !meta.wins[key];
+  const wasOpen = CAT_ORDER.map(catUnlocked);
   meta.wins[key] = true;
-  const earned = G.diff.reward * (first ? 2 : 1);
+  const opened = CAT_ORDER.filter((k, i) => !wasOpen[i] && catUnlocked(k)).map(k => CATS[k].name);
+  const earned = stageReward(G.map, G.diff) * (first ? 2 : 1);
   meta.crowns += earned; saveMeta();
   sfx('clear');
-  const text = `${G.map.name} · ${G.diff.name}: all ${G.diff.waves} waves held!`;
+  const text = `${G.map.name} · ${G.diff.name}: all ${G.diff.waves} waves held!` + (opened.length ? ` 🔓 ${opened.join(' and ')} unlocked!` : '');
   startOutro(true, () => showEnd(true, text, earned, first ? '(first clear ×2)' : ''));
 }
 function gameOver() {
@@ -925,9 +961,9 @@ function spawn(type, w, route = 0) {
   const multi = PATH.routes.length > 1 ? 0.5 : 1; // twice the enemies on multi-entrance maps, half the points each
   const e = { id: G.nextId++, w, type, hp, maxHp: hp,
     route: route % PATH.routes.length,
-    speed: T.speed * (1 + Math.min(0.25, (w - 1) * 0.006)),
+    speed: T.speed * CATS[G.map.cat].spd * (1 + Math.min(0.25, (w - 1) * 0.006)),
     reward: Math.max(1, Math.round(T.reward * KILL_REWARD * multi * (1 + 0.03 * (w - 1)))),
-    r: T.r, armor: (T.armor || 0) * (1 + Math.floor(w / 10) * 0.5), lives: T.lives, fatal: !!T.fatal,
+    r: T.r, armor: (T.armor || 0) * (1 + Math.floor(w / 10) * 0.5) + (type === 'swarm' ? 0 : CATS[G.map.cat].armor), lives: T.lives, fatal: !!T.fatal,
     d: 0, off: (Math.random() - 0.5) * (type === 'swarm' ? 0.4 : 0.12),
     slowT: 0, slowAmt: 0, frozen: 0, freezeCd: 0, stun: 0, stunCd: 0, acidT: 0, acid: 0, acidSrc: null,
     dead: false, wob: Math.random() * TAU, hit: 0, x: 0, y: 0, dx: 0, dy: 1 };
@@ -1300,7 +1336,8 @@ function update(dt) {
       // acid Lv 2+: lob a puddle of muck onto the road (max 3 per tower)
       if (s.puddle) {
         t.pcd = (t.pcd || 0) - dt;
-        if (t.pcd <= 0 && G.puddles.filter(p => p.src === t).length < 3) {
+        let own = 0; if (t.pcd <= 0) for (const p of G.puddles) if (p.src === t) own++;
+        if (t.pcd <= 0 && own < 3) {
           const life = 2 + 0.6 * t.level;
           G.puddles.push({ x: tgt.x, y: tgt.y, r: 0.3 + 0.1 * t.level, life, max: life, dps: s.dmg * 0.6, src: t, seed: Math.random() * TAU });
           t.pcd = 1.3;
@@ -1365,8 +1402,9 @@ let drawOnce = true; // PERF: while paused / game over / in menus the board is d
 function mulberry32(a) {
   return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
-function rr(c, x, y, w, h, r) {
-  c.beginPath(); c.moveTo(x + r, y);
+function rr(c, x, y, w, h, r) { c.beginPath(); rrSub(c, x, y, w, h, r); }
+function rrSub(c, x, y, w, h, r) { // adds a rounded rect to the current path (several can share one fill)
+  c.moveTo(x + r, y);
   c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
   c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
 }
@@ -1810,10 +1848,12 @@ function render() {
 
   // glowing lava
   if (PATH.lava) {
+    ctx.fillStyle = 'rgb(255,150,40)';
     for (const [c, r] of PATH.lava) {
-      ctx.fillStyle = `rgba(255,150,40,${0.1 + 0.1 * Math.sin(time * 2 + c * 1.3 + r * 0.7)})`;
+      ctx.globalAlpha = 0.1 + 0.1 * Math.sin(time * 2 + c * 1.3 + r * 0.7);
       ctx.fillRect(c, r, 1.01, 1.01);
     }
+    ctx.globalAlpha = 1;
   }
 
   // acid puddles
@@ -1831,9 +1871,10 @@ function render() {
 
   // buildable highlights
   if (G.build) {
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fillStyle = 'rgba(255,255,255,0.09)'; ctx.beginPath();
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++)
-      if (canBuild(c, r)) { rr(ctx, c + 0.08, r + 0.08, 0.84, 0.84, 0.12); ctx.fill(); }
+      if (canBuild(c, r)) rrSub(ctx, c + 0.08, r + 0.08, 0.84, 0.84, 0.12);
+    ctx.fill();
   }
   if (G.sel) rangeCircle(G.sel.x, G.sel.y, tstats(G.sel).range);
 
@@ -2018,6 +2059,7 @@ for (const k of TOWER_KEYS) {
   b.className = 'tbtn';
   b.innerHTML = `<canvas></canvas><span class="nm">${TOWERS[k].name}</span><span class="ct">${TOWERS[k].cost} pts</span>`;
   iconCanvas(b.querySelector('canvas'), k);
+  b._ct = b.querySelector('.ct');
   b.addEventListener('click', () => {
     if (!G || G.over) return;
     if (!towerUnlocked(k)) { banner(`Unlock ${TOWERS[k].name} in the Workshop`); sfx('error'); return; }
@@ -2048,7 +2090,7 @@ function updateUI() {
     const open = towerUnlocked(k);
     shopBtns[k].classList.toggle('locked', !open);
     shopBtns[k].classList.toggle('poor', open && G.gold < TOWERS[k].cost);
-    const ct = shopBtns[k].querySelector('.ct'), txt = open ? `${TOWERS[k].cost} pts` : '🔒 Locked';
+    const ct = shopBtns[k]._ct, txt = open ? `${TOWERS[k].cost} pts` : '🔒 Locked';
     if (ct.textContent !== txt) ct.textContent = txt;
   }
 
@@ -2127,13 +2169,13 @@ canvas.addEventListener('pointerup', ev => {
         sfx('build'); save();
       } else { flash('sGold'); sfx('error'); }
     } else {
-      const t = inBounds(c, r) && towerAt(c, r);
+      const t = towerAt(c, r);
       if (t) { G.build = null; G.sel = t; sfx('select'); }
     }
     G.hover = ev.pointerType === 'mouse' ? [c, r] : null;
   } else {
     const prev = G.sel;
-    G.sel = (inBounds(c, r) && towerAt(c, r)) || null;
+    G.sel = towerAt(c, r);
     if (G.sel && G.sel !== prev) sfx('select');
     else if (!G.sel && prev) sfx('click');
   }
@@ -2196,24 +2238,33 @@ function showMenu() {
   $('menuCrowns').textContent = '👑 ' + meta.crowns;
   // category tabs: name, tier and how many of its stages (Easy/Medium/Hard per map) are won
   const menuCat = CATS[settings.menuCat] ? settings.menuCat : 'meadow';
-  $('catTabs').innerHTML = Object.keys(CATS).map(k => {
+  $('catTabs').innerHTML = CAT_ORDER.map(k => {
     const cat = CATS[k], maps = MAPS.filter(m => m.cat === k);
     const won = maps.reduce((n, m) => n + DIFFS.filter(d => d.waves && meta.wins[stageKey(m, d)]).length, 0);
     const total = maps.length * DIFFS.filter(d => d.waves).length;
-    return `<button class="cattab${k === menuCat ? ' on' : ''}" data-cat="${k}"><b>${cat.name}</b><small class="t-${cat.tier}">${cat.tier}</small><i>✓ ${won}/${total}</i></button>`;
+    const lock = !catUnlocked(k), prev = CAT_ORDER[CAT_ORDER.indexOf(k) - 1];
+    const sub = lock ? `🔒 ${Math.min(CAT_UNLOCK, catMapsWon(prev))}/${CAT_UNLOCK}` : `✓ ${won}/${total}`;
+    return `<button class="cattab${k === menuCat ? ' on' : ''}${lock ? ' lock' : ''}" data-cat="${k}"><b>${cat.name}</b><small class="t-${cat.tier}">${cat.tier}</small><i>${sub}</i></button>`;
   }).join('');
+  { // what this category's enemies are like, or what it takes to open it
+    const cat = CATS[menuCat], prev = CAT_ORDER[CAT_ORDER.indexOf(menuCat) - 1];
+    const stats = [cat.hp > 1 && `+${Math.round((cat.hp - 1) * 100)}% health`, cat.spd > 1 && `${Math.round((cat.spd - 1) * 100)}% faster`, cat.armor && `+${cat.armor} armour`].filter(Boolean);
+    const info = `${cat.style}. ` + (stats.length ? `Enemies: ${stats.join(', ')}.` : 'Enemies at base strength.');
+    $('catInfo').innerHTML = catUnlocked(menuCat) ? info
+      : `<b>🔒 Win ${CAT_UNLOCK} different ${CATS[prev].name} maps to unlock (${Math.min(CAT_UNLOCK, catMapsWon(prev))}/${CAT_UNLOCK}).</b><br>${info}`;
+  }
   const list = $('maps'); list.innerHTML = '';
   MAPS.forEach((m, i) => {
     if (m.cat !== menuCat) return;
     const card = document.createElement('div');
-    card.className = 'mapcard'; card.dataset.id = m.id;
+    card.className = 'mapcard' + (catUnlocked(m.cat) ? '' : ' locked'); card.dataset.id = m.id;
     const chips = DIFFS.map((d, di) => {
       const key = stageKey(m, d), open = diffUnlocked(m, di), won = !!meta.wins[key], b = best[key] || 0;
       let sub;
       if (!open) sub = '🔒';
       else if (!d.waves) sub = b ? `Best ${b}` : '∞';
       else if (won) sub = '✓ Won';
-      else sub = `👑 ${d.reward * 2}`;
+      else sub = `👑 ${stageReward(m, d) * 2}`;
       return `<button class="chip${won ? ' won' : ''}${open ? '' : ' locked'}" data-d="${di}"><span>${d.name}</span><em>${sub}</em></button>`;
     }).join('');
     card.innerHTML = `<canvas></canvas><div class="mi"><b>${m.name}</b><small class="d">${m.desc}</small><div class="chips">${chips}</div></div>`;
