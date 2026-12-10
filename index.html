@@ -20,7 +20,7 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 button{font:inherit;color:inherit;cursor:pointer}
 .hidden{display:none!important}
-#app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 18px) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #hud{display:flex;align-items:center;gap:6px;padding:8px 10px 4px;flex:none}
 .stat{display:flex;align-items:center;gap:4px;font-weight:800;font-size:clamp(11px,3.5vw,15px);background:var(--panel);padding:6px 9px;border-radius:999px;transition:background .2s,transform .2s;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:0}
 .stat em{font-style:normal;font-weight:600;color:var(--muted)}
@@ -30,7 +30,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #boardWrap{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:4px}
 #board{display:block;touch-action:none;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 #hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(10,16,12,.82);padding:6px 12px;border-radius:999px;font-size:13px;white-space:nowrap;pointer-events:none;max-width:94%;overflow:hidden;text-overflow:ellipsis}
-#panel{flex:none;background:var(--panel);border-radius:18px 18px 0 0;padding:8px 8px 8px}
+#panel{flex:none;background:var(--panel);border-radius:18px 18px 0 0;padding:8px 8px max(8px, calc(env(safe-area-inset-bottom) - 10px))}
 #shop,#info{height:92px}
 #shop{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x}
 #shop::-webkit-scrollbar{display:none}
@@ -848,6 +848,7 @@ function canCallEarly() {
 }
 function startWave() {
   if (!G || G.over) return;
+  endIntro(); // calling the first wave cuts the intro short
   const early = G.waveActive;
   if (early && !canCallEarly()) return;
   const n = G.started + 1;
@@ -1800,6 +1801,7 @@ function render() {
     ctx.drawImage(bgIntro, 0, 0);
     ctx.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
     drawRoadTrace(I.t / ROAD_T, I.t);
+    for (const t of G.towers) drawTowerBase(ctx, t.x, t.y, t.level);
     if (I.t > ROAD_T) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = (I.t - ROAD_T) / ROAD_FADE; ctx.drawImage(bgCanvas, 0, 0); ctx.globalAlpha = 1; }
   } else ctx.drawImage(bgCanvas, 0, 0); // opaque, so no clearRect needed
   ctx.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
@@ -1958,8 +1960,7 @@ function rebuildBg() {
     bgIntro.width = bgCanvas.width; bgIntro.height = bgCanvas.height;
     const ci = bgIntro.getContext('2d');
     ci.setTransform(DPR * CS, 0, 0, DPR * CS, 0, 0);
-    renderBackground(ci, G.map, PATH, { noRoad: 1 });
-    for (const t of G.towers) drawTowerBase(ci, t.x, t.y, t.level);
+    renderBackground(ci, G.map, PATH, { noRoad: 1 }); // tower bases are drawn live over it (towers can be built during the intro)
   }
 }
 // PERF: tower bases (shadow, plate, level pips) never move, so they're baked into the background
@@ -2073,17 +2074,17 @@ function updateUI() {
     if (s.high) extra += ' · ⛰ High ground';
     $('infoStats').textContent = `DMG ${Math.round(st.dmg)} · RNG ${st.range.toFixed(1)} · ${st.rate.toFixed(2)}/s${extra} · Kills ${s.kills}`;
     if ($('infoIcon')._k !== s.type + s.level) { iconCanvas($('infoIcon'), s.type, s.level); $('infoIcon')._k = s.type + s.level; }
-    $('btnTarget').textContent = '🎯 ' + TARGETS[s.target];
+    $('btnTarget').textContent = 'Target: ' + TARGETS[s.target];
     const up = $('btnUpgrade');
     if (s.level >= MAXLV) { up.textContent = 'MAX'; up.disabled = true; up.classList.remove('poor'); }
     else if (s.level >= meta.levels[s.type]) { up.textContent = `🔒 Lv ${s.level + 1}`; up.disabled = true; up.classList.add('poor'); }
-    else { const c = upgradeCost(s); up.textContent = `⬆ ${c} pts`; up.disabled = false; up.classList.toggle('poor', G.gold < c); }
+    else { const c = upgradeCost(s); up.textContent = `Upgrade: ${c} pts`; up.disabled = false; up.classList.toggle('poor', G.gold < c); }
     $('btnSell').textContent = (s.fresh ? 'Refund ' : 'Sell ') + sellValue(s);
   }
 
   const wb = $('btnWave');
   if (G.waveActive) {
-    if (canCallEarly()) { wb.disabled = false; wb.textContent = `⏩ Call wave ${G.started + 1} · +${earlyBonus(G.started + 1)}`; }
+    if (canCallEarly()) { wb.disabled = false; wb.textContent = `▶ Call wave ${G.started + 1} · +${earlyBonus(G.started + 1)}`; }
     else { wb.disabled = true; wb.textContent = `Wave ${G.started} · ${G.queue.length + G.enemies.length} left`; }
   }
   else if (G.autoTimer > 0) { wb.disabled = false; wb.textContent = `▶ Wave ${G.wave + 1} in ${Math.ceil(G.autoTimer)}…`; }
@@ -2418,8 +2419,9 @@ window.addEventListener('resize', () => resize());
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const WARP_IN = 0.6, WARP_OUT = 0.5;                    // s: portal growing over the screen / collapsing again
 const ROAD_T = 1.1, ROAD_FADE = 0.3;                    // s: road drawing itself, then the finished layer fading in
-const ARROW_T0 = ROAD_T + ROAD_FADE, ARROW_GAP = 0.22;  // 4 arrows per road, this many seconds apart
-const arrowSpeed = r => Math.max(7, r.len / 1.3);       // cells/s, so long roads still take ~1.3 s
+const ARROW_T0 = ROAD_T + ROAD_FADE, ARROW_GAP = 0.3;   // 4 arrows per road, this many seconds apart
+const ARROW_SPEED = 8;                                  // cells/s, the same on every map
+const arrowSpeed = r => ARROW_SPEED;
 const OUTRO_WIN = 2.4, OUTRO_LOSE = 2.1;                // s before the end screen appears
 const FW_COLORS = ['#ffd166', '#ff6b9a', '#6be4ff', '#a6ff6b', '#c79bff'];
 const RUBBLE = [[-0.3, 0.3, 0.13, '#7d7d8a'], [-0.1, 0.24, 0.16, '#8f8f9c'], [0.12, 0.3, 0.12, '#6f6f7a'], [0.3, 0.27, 0.14, '#8f8f9c'], [0.02, 0.14, 0.11, '#a9a9b6']];
@@ -2640,10 +2642,11 @@ function drawOutroFx(o) {
     ctx.restore();
   }
 }
-// a tap skips the level intro or the victory / defeat animation
+// a tap skips the victory / defeat animation. The intro isn't skipped by taps (towers can be built while it plays):
+// starting the first wave ends it (startWave).
 document.addEventListener('pointerdown', () => {
   if (warp || !G) return;
-  if (G.intro) endIntro(); else if (G.outro && !G.outro.fin) finishOutro();
+  if (G.outro && !G.outro.fin) finishOutro();
 }, { capture: true, passive: true });
 
 // ============================================================
